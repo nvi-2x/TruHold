@@ -88,7 +88,7 @@
     theme: 'auto',         // auto | dark | light
     palette: 'tan',        // standard | tan | olive
     rifleId: null,
-    target: { rangeM: 500 * YD },
+    target: { rangeM: 100 * YD },
     wind: { speedMs: 10 * 0.44704, clock: 3 },
     env: {
       tempC: 15, humidity: 0.5, pressureMode: 'altitude',
@@ -99,7 +99,7 @@
     },
     spinEnabled: true,
     aeroJump: true,
-    showTarget: false,     // draw a USPSA target on the reticle
+    showTarget: true,      // draw a USPSA target on the reticle
     showRangeLabels: false, // label reticle hash marks with the range they hold for
     moving: { speedMs: 0, dir: 'right' },
     windZones: {

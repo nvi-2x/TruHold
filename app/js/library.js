@@ -242,7 +242,7 @@
       clickValue: 1, clickUnit: 'moa' }),
     preset('ar15-16-rds', 'AR-15 · 16" 5.56 · red dot', {
       platform: 'ar15', caliber: '223', barrelIn: 16, twistIn: 7, sightHeightIn: 2.6,
-      zeroYd: 50, load: '62 gr M855 green tip (5.56)', optic: 'ar-circle-65-26', mag: 1,
+      zeroYd: 50, load: '55 gr FMJ M193 (5.56)', optic: 'ar-circle-65-26', mag: 1,
       clickValue: 0.5, clickUnit: 'moa' }),
     preset('ar10-16-lpvo', 'AR-10 · 16" .308 · LPVO', {
       platform: 'ar10', caliber: '308', barrelIn: 16, twistIn: 10, sightHeightIn: 2.6,

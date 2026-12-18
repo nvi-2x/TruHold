@@ -11,7 +11,7 @@
  * RELEASE RULE: bump CACHE_NAME on every release. Phones only pick up new
  * files when this file changes.
  */
-const CACHE_NAME = 'truhold-v0.4.0';
+const CACHE_NAME = 'truhold-v0.4.1';
 
 const FILES = [
   './',

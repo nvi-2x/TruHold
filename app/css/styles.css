@@ -286,7 +286,8 @@ h3 {
   gap: 10px;
   grid-template-columns: 1fr;
 }
-@media (min-width: 420px) {
+/* Wind speed and direction side by side only when both boxes have room. */
+@media (min-width: 600px) {
   .steppers { grid-template-columns: 1fr 1fr; }
   .steppers .stepper:first-child { grid-column: 1 / -1; }
 }
@@ -379,8 +380,9 @@ h3 {
   gap: 12px;
   align-items: center;
 }
-@media (min-width: 420px) {
-  .hold-body { grid-template-columns: minmax(150px, 1fr) 1fr; }
+/* Side by side only when the reticle column can fit the zoom row (not on phones). */
+@media (min-width: 600px) {
+  .hold-body { grid-template-columns: minmax(260px, 1fr) 1fr; }
 }
 
 .reticle-wrap { min-width: 0; }
@@ -668,6 +670,12 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
 }
 
 /* ---------- v0.4.0 additions ---------- */
+.ref summary { cursor: pointer; color: var(--fde); font-weight: 600; font-size: 0.9rem; min-height: 44px; display: flex; align-items: center; }
+.ref-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.ref-table th, .ref-table td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.ref-table thead th { color: var(--muted); font-weight: 600; }
+.ref-table tbody th { font-weight: 500; }
+.ref-table td:last-child { font-weight: 700; }
 .subhead { margin: 18px 0 6px; }
 .lead-line {
   margin: 10px 0 0; padding: 8px 12px; border-radius: 10px;

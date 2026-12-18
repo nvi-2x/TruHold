@@ -14,7 +14,7 @@ An offline ballistic calculator for phone and desktop. It installs from the brow
 - **Tables and tools:** DOPE table (copy as CSV), graphs, printable multi-target range card, hit probability, maximum point-blank range and reticle ranging.
 - **Everyday use:** imperial/metric, MIL/MOA, Standard/Tan/Olive colour profiles in light or dark, phone GPS/tilt/compass input, and export/import of guns as a file.
 
-Current version: **0.4.0** ([changelog](docs/CHANGELOG.md)). Built-in load data is not yet verified against manufacturer sheets.
+Current version: **0.4.1** ([changelog](docs/CHANGELOG.md)). Built-in load data is not yet verified against manufacturer sheets.
 
 ## For developers
 

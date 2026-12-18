@@ -176,10 +176,31 @@
               <option value="right">Right hand</option>
               <option value="left">Left hand</option>
             </select></label>
-          <label class="field"><span class="field-label">Sight height <span class="unit" data-unit="sight"></span></span>
+          <label class="field"><span class="field-label">Sight height above bore <span class="unit" data-unit="sight"></span></span>
             <input type="number" inputmode="decimal" data-bind="rifle.sightHeightM" data-kind="sight" min="0"></label>
           <label class="field"><span class="field-label">Zero range <span class="unit" data-unit="range"></span></span>
             <input type="number" inputmode="decimal" data-bind="rifle.zeroRangeM" data-kind="range" min="1"></label>
+          <details class="ref wide">
+            <summary>Sight height reference (co-witness, scope mounts)</summary>
+            <p class="note"><b>Enter the height from the centre of the bore to the centre of the optic</b>, not from the rail. Rail heights below are what mount makers list (centre of optic above the top of the rail); add about 1.2" (30 mm) for the AR-15/AR-10 rail above the bore.</p>
+            <table class="ref-table">
+              <thead><tr><th>Setup</th><th>Above rail</th><th>Above bore (enter this)</th></tr></thead>
+              <tbody>
+                <tr><th>AR red dot, absolute co-witness</th><td>1.41" (36 mm)</td><td>≈ 2.6" (66 mm)</td></tr>
+                <tr><th>AR red dot, lower 1/3 co-witness</th><td>1.54-1.57" (39-40 mm)</td><td>≈ 2.75" (70 mm)</td></tr>
+                <tr><th>AR holographic (EOTech-style)</th><td>≈ 1.41"</td><td>≈ 2.6" (66 mm)</td></tr>
+                <tr><th>AR LPVO / scope, 1.5" mount</th><td>1.50" (38 mm)</td><td>≈ 2.7" (69 mm)</td></tr>
+                <tr><th>AR LPVO / scope, 1.93" mount (most common)</th><td>1.93" (49 mm)</td><td>≈ 3.1" (79 mm)</td></tr>
+                <tr><th>AR scope, 2.0-2.26" mount</th><td>2.0-2.26" (51-57 mm)</td><td>≈ 3.2-3.5" (81-89 mm)</td></tr>
+                <tr><th>AR iron sights (A2 / flat-top BUIS)</th><td>1.41"</td><td>≈ 2.6" (66 mm)</td></tr>
+                <tr><th>Bolt gun, low-medium rings</th><td>—</td><td>≈ 1.5-1.75" (38-44 mm)</td></tr>
+                <tr><th>Bolt gun, 20 MOA rail + high rings</th><td>—</td><td>≈ 1.9-2.2" (48-56 mm)</td></tr>
+                <tr><th>Pistol red dot on the slide</th><td>—</td><td>≈ 1.0-1.2" (25-30 mm)</td></tr>
+                <tr><th>Pistol / revolver iron sights</th><td>—</td><td>≈ 0.6-0.8" (15-20 mm)</td></tr>
+              </tbody>
+            </table>
+            <p class="note"><b>To measure your own:</b> measure from the top of the scope tube to the top of the bolt (or barrel) at the same spot, then subtract half the tube diameter (0.5" for a 1" tube, 15 mm for 30 mm) and add half the bolt or barrel diameter there. Typical values; your mount's spec sheet wins.</p>
+          </details>
           <label class="field wide"><span class="field-label">Optic / reticle</span>
             <select id="optic-select" data-bind="rifle.optic.id" data-kind="text"></select></label>
           <label class="field" id="sfp-cal-field" hidden><span class="field-label">SFP reticle true at (x)</span>

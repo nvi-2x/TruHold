@@ -2,6 +2,17 @@
 
 All notable changes to TruHold (formerly "Ballistic Calculator"), newest first. Each release bumps the service worker cache name so installed copies update.
 
+## [0.4.1] - 2026-12-18
+
+### Added
+- **Sight height reference** under the sight height field (Gun panel): typical heights for absolute and lower 1/3 co-witness, holographic, 1.5"/1.93"/2"+ scope mounts, bolt-gun rings and pistols, both above the rail and above the bore, plus how to measure your own. The field is now labelled "Sight height above bore".
+
+### Changed
+- First-open defaults: the 16" AR-15 preset uses M193 ball, the target range starts at 100 yd, and the USPSA target is shown. Existing users keep their settings.
+
+### Fixed
+- On wide phones (420-600 px, e.g. iPhone Pro Max) the zoom and wind speed boxes were squeezed so narrow their values were hidden. Those rows now stay full width on all phones.
+
 ## [0.4.0] - 2026-12-18
 
 Every feature from the comparison with Shooter, Hornady 4DOF, Strelok and Applied Ballistics, except Bluetooth devices (that needs a store app).
