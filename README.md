@@ -1,4 +1,4 @@
-# Ballistic Calculator
+# TruHold
 
 An offline point-mass ballistic calculator for phone and desktop, built as a Progressive Web App (PWA). Plain HTML, CSS and JavaScript: no build step and no dependencies.
 
@@ -14,7 +14,7 @@ An offline point-mass ballistic calculator for phone and desktop, built as a Pro
 - Built-in factory loads for common calibers, with the MV adjusted for your barrel length. You can also add custom loads, and a chronographed MV overrides the estimate.
 - Imperial/metric, MIL/MOA, and Standard/Tan/Olive colour profiles in light or dark. Works offline once loaded.
 
-Current version: **0.2.2**. See [CHANGELOG.md](CHANGELOG.md).
+Current version: **0.2.3**. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Run it locally
 
@@ -28,4 +28,12 @@ node tests/solver.test.js
 
 ## Install on a phone
 
-Open the GitHub Pages URL, then choose **Add to Home Screen** (iOS Safari) or **Install app** (Android Chrome). The app then works without signal.
+Open https://nvi-2x.github.io/TruHold/, then choose **Add to Home Screen** (iOS Safari) or **Install app** (Android Chrome). The app then works without signal.
+
+## License
+
+[MIT](LICENSE). Free to use, copy, change and share, for any purpose.
+
+Honest note: TruHold was vibe coded, built by describing what I wanted to an AI coding assistant. It's a personal project, free for anyone to use however they want; I'm not trying to turn it into a business.
+
+Ballistic results are estimates. Confirm every hold with live fire before you rely on it. The license's "no warranty" clause applies.

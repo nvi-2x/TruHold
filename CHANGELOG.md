@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to the Ballistic Calculator. Versions follow [Semantic Versioning](https://semver.org/). The service worker cache name (`sw.js`) is bumped with every release so installed copies update.
+All notable changes to TruHold (formerly "Ballistic Calculator"). Versions follow [Semantic Versioning](https://semver.org/). The service worker cache name (`sw.js`) is bumped with every release so installed copies update.
+
+## [0.2.3] - 2026-12-18
+
+### Added
+- MIT `LICENSE` (free for anyone to use) and a License section in the README.
+- Public repo: https://github.com/nvi-2x/TruHold
+
+### Changed
+- Renamed the app to **TruHold**: page title, home-screen name, header ("Tru" in the theme accent, "Hold" in the lighter text colour), manifest and README.
+- Service worker cache renamed to `truhold-v0.2.3`. Old caches are cleared automatically. Saved guns, loads and settings are kept: the storage keys are unchanged.
 
 ## [0.2.2] - 2026-12-18
 

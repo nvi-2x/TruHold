@@ -11,7 +11,7 @@
  * RELEASE RULE: bump CACHE_NAME on every release. Phones only pick up new
  * files when this file changes.
  */
-const CACHE_NAME = 'ballistics-v0.2.2';
+const CACHE_NAME = 'truhold-v0.2.3';
 
 const FILES = [
   './',
