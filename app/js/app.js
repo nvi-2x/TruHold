@@ -49,6 +49,7 @@
   const YD = 0.9144;
   const FPS = 0.3048;
   const GRAIN = 0.00006479891;
+  const MPH = 0.44704;
   const MAX_ROWS = 400;
 
   function $(id) { return document.getElementById(id); }
@@ -91,10 +92,30 @@
     wind: { speedMs: 10 * 0.44704, clock: 3 },
     env: {
       tempC: 15, humidity: 0.5, pressureMode: 'altitude',
-      altitudeM: 0, pressurePa: 101325, angleDeg: 0
+      altitudeM: 0, pressurePa: 101325, angleDeg: 0,
+      cantDeg: 0,                               // scope cant, + = rotated right
+      powderFollowsAir: true, powderTempC: 15,  // powder temperature for MV
+      coriolis: false, latitudeDeg: 40, azimuthDeg: 0
     },
     spinEnabled: true,
+    aeroJump: true,
     showTarget: false,     // draw a USPSA target on the reticle
+    showRangeLabels: false, // label reticle hash marks with the range they hold for
+    moving: { speedMs: 0, dir: 'right' },
+    windZones: {
+      enabled: false,
+      zones: [
+        { toM: 300 * YD, speedMs: 10 * MPH, clock: 3 },
+        { toM: 600 * YD, speedMs: 10 * MPH, clock: 3 },
+        { toM: 0, speedMs: 10 * MPH, clock: 3 }   // far zone: beyond the middle one
+      ]
+    },
+    targets: { list: '200, 300, 400, 500, 600' },   // display units
+    truing: { rangeM: 600 * YD, elev: 0 },          // elev in rad
+    hit: { target: 'uspsa-a', widthM: 6 * IN, heightM: 11 * IN, mvSdMs: 10 * FPS,
+      windSdMs: 2 * MPH, rangeSdM: 5 * YD, bcSdPct: 2, groupMoa: 1 },
+    mpbr: { diameterM: 8 * IN },
+    ranging: { sizeM: 18 * IN, reading: 0.001 },    // reading in rad
     dope: { intervalM: 100 * YD, maxM: 1000 * YD },
     chart: { intervalM: 25 * YD, maxM: 1000 * YD, kind: 'path' },
     panels: {}
@@ -124,7 +145,7 @@
     const first = Library.LOADS.find(function (l) { return l.caliber === cal.id; });
     const optic = opts.optic ? opticFor(opts.optic) : defaultOptic(plat.id);
     if (opts.mag) optic.mag = opts.mag;
-    return {
+    return upgradeRifle({
       id: uid('rifle-'),
       name: opts.name || 'New rifle',
       platform: plat.id,
@@ -139,7 +160,22 @@
       loadId: opts.loadId || (first ? first.id : null),
       chronoMv: {},          // loadId → measured MV (m/s) in this rifle
       optic: optic
-    };
+    });
+  }
+
+  /**
+   * Add any settings newer versions expect to a rifle (saved or imported).
+   *   zeroEnv: weather on the day it was zeroed
+   *   powder:  MV change per degree of powder temperature, and the powder
+   *            temperature the MV (estimate or chrono) applies at
+   *   trueBc:  loadId → BC found by truing (overrides the published BC)
+   */
+  function upgradeRifle(r) {
+    r.zeroEnv = Object.assign({ enabled: false, tempC: 15, altitudeM: 0, humidity: 0.5 }, r.zeroEnv || {});
+    r.powder = Object.assign({ sensMs: 0, refTempC: 15 }, r.powder || {});
+    r.trueBc = r.trueBc && typeof r.trueBc === 'object' ? r.trueBc : {};
+    r.chronoMv = r.chronoMv && typeof r.chronoMv === 'object' ? r.chronoMv : {};
+    return r;
   }
 
   /** A new rifle from one of Library.PRESETS. */
@@ -160,6 +196,7 @@
     const start = Library.PRESETS.findIndex(function (p) { return p.id === 'ar15-16-rds'; });
     state.rifleId = rifles[Math.max(0, start)].id;
   }
+  rifles.forEach(upgradeRifle);
   if (!rifles.some(function (r) { return r.id === state.rifleId; })) state.rifleId = rifles[0].id;
 
   function save() {
@@ -223,6 +260,13 @@
         name: load.name, model: load.model, bc: load.bc, weightKg: load.weightKg,
         diameterM: load.diameterM || cal.diameter * IN, lengthM: load.lengthM, library: null
       };
+      if (load.model === 'CUSTOM') {
+        // A measured drag curve is the bullet's own Cd, so the solver's "BC"
+        // becomes its sectional density (lb/in²).
+        spec.dragTable = parseDragCurve(load.dragText).table;
+        const dIn = spec.diameterM / IN;
+        spec.bc = spec.weightKg > 0 && dIn > 0 ? (spec.weightKg / 0.45359237) / (dIn * dIn) : NaN;
+      }
     } else {
       spec = {
         name: load.name, model: load.model, bc: load.model === 'G7' ? load.g7 : load.g1,
@@ -236,7 +280,33 @@
     const own = rifle.chronoMv && rifle.chronoMv[load.id];
     spec.chrono = own > 0;
     spec.mv = spec.chrono ? own : spec.mvEstimate;
+    // Truing can replace the BC for this rifle and load.
+    const trued = rifle.trueBc && rifle.trueBc[load.id];
+    if (trued > 0) { spec.publishedBc = spec.bc; spec.bc = trued; spec.trued = true; }
+    // Powder temperature: today's MV = MV at its reference temp + sensitivity × ΔT.
+    spec.mvToday = mvAtPowderTemp(spec.mv, rifle, powderTemp());
     return spec;
+  }
+
+  function powderTemp() {
+    return state.env.powderFollowsAir ? state.env.tempC : state.env.powderTempC;
+  }
+
+  function mvAtPowderTemp(mv, rifle, tempC) {
+    const p = rifle.powder || {};
+    return mv + (p.sensMs || 0) * (tempC - (isFinite(p.refTempC) ? p.refTempC : 15));
+  }
+
+  /** "Mach, Cd" lines → sorted table. Returns { table|null, error, count }. */
+  function parseDragCurve(text) {
+    const rows = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      const nums = line.split(/[\s,;\t]+/).map(parseFloat).filter(isFinite);
+      if (nums.length >= 2 && nums[0] >= 0 && nums[1] > 0) rows.push([nums[0], nums[1]]);
+    });
+    rows.sort(function (a, b) { return a[0] - b[0]; });
+    if (rows.length < 2) return { table: null, count: rows.length, error: 'Enter at least 2 lines of "Mach, Cd".' };
+    return { table: rows, count: rows.length, error: '' };
   }
 
   /** Pressure standard and max average pressure (psi) for a load. */
@@ -265,6 +335,7 @@
     if (v === null || v === undefined || !isFinite(v)) return '';
     if (kind === 'number') return String(parseFloat(Number(v).toFixed(4)));
     if (kind === 'percent') return String(Math.round(v * 100));
+    if (kind === 'angle') return String(parseFloat((v * Units.ANGLE[ang()].perRad).toFixed(3)));
     const d = Units.decimals(kind, sys()) + 2;
     return String(parseFloat(Units.fromSI(kind, v, sys()).toFixed(d)));
   }
@@ -275,6 +346,7 @@
     if (!isFinite(n)) return NaN;
     if (kind === 'number') return n;
     if (kind === 'percent') return Math.max(0, Math.min(100, n)) / 100;
+    if (kind === 'angle') return n / Units.ANGLE[ang()].perRad;
     return Units.toSI(kind, n, sys());
   }
 
@@ -295,6 +367,7 @@
     const station = state.env.pressureMode === 'station';
     $('alt-field').hidden = station;
     $('pressure-field').hidden = !station;
+    renderVisibility();
 
     document.querySelectorAll('[data-units]').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.units === sys()));
@@ -533,6 +606,7 @@
     renderMvPanel(spec, rifle);
     renderEnvHint();
     renderPanelHints(spec, rifle);
+    renderVisibility();
 
     const problem = !spec ? 'Pick a load.' :
       !(spec.bc > 0) ? 'Enter a BC.' :
@@ -540,32 +614,14 @@
       !(spec.weightKg > 0) ? 'Enter a bullet weight.' :
       !(rifle.zeroRangeM > 0) ? 'Enter a zero range.' :
       !(rifle.sightHeightM >= 0) ? 'Enter a sight height.' : '';
-    if (problem) { showProblem(problem); return; }
+    const curveProblem = spec && spec.model === 'CUSTOM' && !spec.dragTable ? 'Enter a drag curve (Mach, Cd lines).' : '';
+    if (problem || curveProblem) { showProblem(problem || curveProblem); return; }
 
     const dopeRanges = rangeList(state.dope.intervalM, state.dope.maxM);
     const chartRanges = rangeList(state.chart.intervalM, state.chart.maxM);
     const target = Math.max(0, state.target.rangeM || 0);
 
-    const useSpin = state.spinEnabled && spec.diameterM > 0 && spec.lengthM > 0 && rifle.twistM > 0;
-    const input = {
-      dragModel: spec.model,
-      bc: spec.bc,
-      mv: spec.mv,
-      massKg: spec.weightKg,
-      sightHeight: rifle.sightHeightM,
-      zeroRange: rifle.zeroRangeM,
-      tempC: state.env.tempC,
-      pressurePa: currentPressure(),
-      humidity: state.env.humidity,
-      shotAngle: (state.env.angleDeg || 0) * Math.PI / 180,
-      windSpeed: state.wind.speedMs || 0,
-      windClock: state.wind.clock,
-      spin: useSpin ? {
-        twistM: rifle.twistM, rightHand: rifle.twistDir !== 'left',
-        diameterM: spec.diameterM, lengthM: spec.lengthM
-      } : null,
-      ranges: [target].concat(dopeRanges, chartRanges)
-    };
+    const input = buildInput(rifle, spec, [target].concat(dopeRanges, chartRanges));
 
     let result;
     try {
@@ -579,10 +635,267 @@
       return list.map(function (r) { return byRange.get(key(r)); }).filter(Boolean);
     };
 
-    renderHold(byRange.get(key(target)), spec, rifle);
+    const tp = byRange.get(key(target));
+    prepareHoldExtras(input, tp);
+    renderHold(tp, spec, rifle);
+    renderBrackets(input, tp, rifle);
+    renderOpenPanels(input, spec, rifle);
     renderTable(pick(dopeRanges), rifle, target, result.subsonicRange);
     renderChart(pick(chartRanges), target);
     renderReadouts(result, spec, rifle);
+  }
+
+  /**
+   * Solver input for the current rifle, load and conditions (all SI).
+   * One place, so the hold card, tools, truing and range card agree.
+   */
+  function buildInput(rifle, spec, ranges) {
+    const useSpin = state.spinEnabled && spec.diameterM > 0 && spec.lengthM > 0 && rifle.twistM > 0;
+    const env = state.env;
+    const input = {
+      dragModel: spec.model,
+      dragTable: spec.dragTable || null,
+      bc: spec.bc,
+      mv: spec.mvToday,
+      massKg: spec.weightKg,
+      sightHeight: rifle.sightHeightM,
+      zeroRange: rifle.zeroRangeM,
+      tempC: env.tempC,
+      pressurePa: currentPressure(),
+      humidity: env.humidity,
+      shotAngle: (env.angleDeg || 0) * Math.PI / 180,
+      windSpeed: state.wind.speedMs || 0,
+      windClock: state.wind.clock,
+      spin: useSpin ? {
+        twistM: rifle.twistM, rightHand: rifle.twistDir !== 'left',
+        diameterM: spec.diameterM, lengthM: spec.lengthM
+      } : null,
+      aeroJump: !!state.aeroJump,
+      cant: (env.cantDeg || 0) * Math.PI / 180,
+      ranges: ranges
+    };
+    const z = rifle.zeroEnv;
+    if (z && z.enabled) {
+      input.zero = {
+        tempC: z.tempC, humidity: z.humidity,
+        pressurePa: Ballistics.pressureFromAltitude(z.altitudeM || 0),
+        mv: mvAtPowderTemp(spec.mv, rifle, z.tempC)
+      };
+    }
+    if (state.windZones.enabled) {
+      const zs = state.windZones.zones;
+      input.windZones = [
+        { toM: zs[0].toM, speed: zs[0].speedMs, clock: zs[0].clock },
+        { toM: Math.max(zs[0].toM, zs[1].toM), speed: zs[1].speedMs, clock: zs[1].clock },
+        { toM: 1e9, speed: zs[2].speedMs, clock: zs[2].clock }
+      ];
+    }
+    if (env.coriolis && isFinite(env.latitudeDeg) && isFinite(env.azimuthDeg)) {
+      input.coriolis = { latitude: env.latitudeDeg * Math.PI / 180, azimuth: env.azimuthDeg * Math.PI / 180 };
+    }
+    return input;
+  }
+
+  // Extras for the reticle: moving-target lead and the hold-vs-range curve.
+  let holdExtras = { leadRad: 0, holdCurve: null };
+
+  function prepareHoldExtras(input, p) {
+    holdExtras = { leadRad: 0, holdCurve: null };
+    if (p && state.moving.speedMs > 0 && p.range > 0) {
+      // Aim ahead by the distance the target moves during the flight.
+      holdExtras.leadRad = Math.atan2(state.moving.speedMs * p.t, p.range) * (state.moving.dir === 'left' ? -1 : 1);
+    }
+    if (state.showRangeLabels) {
+      const s = sys();
+      const step = Units.toSI('range', 5, s);
+      const ranges = [];
+      for (let r = step; r <= Units.toSI('range', 2000, s); r += step) ranges.push(r);
+      try {
+        const pts = Ballistics.solve(Object.assign({}, input, { ranges: ranges, skipLongRun: true })).points;
+        holdExtras.holdCurve = pts.map(function (q) {
+          return { r: Units.fromSI('range', q.range, s), e: Units.angleFromRad(q.elev, ang()) };
+        });
+      } catch (err) { holdExtras.holdCurve = null; }
+    }
+  }
+
+  /** Full-value wind holds (3 o'clock) at each range, from a calm and a 1-unit run. */
+  function bracketSpeeds() {
+    return sys() === 'imperial' ? [5, 10, 15, 20].map(function (v) { return v * MPH; }) : [2, 4, 6, 8];
+  }
+
+  function windPerSpeed(input, ranges) {
+    const opts = { ranges: ranges, skipLongRun: true, windZones: null, spin: null, aeroJump: false, cant: 0, coriolis: null };
+    const calm = Ballistics.solve(Object.assign({}, input, opts, { windSpeed: 0 })).points;
+    const ref = Ballistics.solve(Object.assign({}, input, opts, { windSpeed: 1, windClock: 3 })).points;
+    const out = new Map();
+    calm.forEach(function (c, i) {
+      // Drift is close to linear in crosswind speed: rad of hold per m/s.
+      if (ref[i] && c.range > 0) out.set(key(c.range), Math.abs(Math.atan2(c.z - ref[i].z, c.range)));
+    });
+    return out;
+  }
+
+  function renderBrackets(input, p, rifle) {
+    const el = $('wind-brackets');
+    const lead = $('lead-line');
+    lead.hidden = true;
+    if (!p || !(p.range > 0)) { el.textContent = ''; return; }
+    const s = sys();
+    const d = Units.ANGLE[ang()].decimals;
+    let per;
+    try { per = windPerSpeed(input, [p.range]).get(key(p.range)); } catch (err) { per = NaN; }
+    if (isFinite(per)) {
+      el.textContent = 'Wind brackets, full value: ' + bracketSpeeds().map(function (v) {
+        return Units.format('wind', v, s) + ' ' + Units.label('wind', s) + ' ' +
+          Units.angleFromRad(per * v, ang()).toFixed(d);
+      }).join(' · ') + ' ' + Units.ANGLE[ang()].label + (state.windZones.enabled ? ' (wind zones on)' : '');
+    } else {
+      el.textContent = '';
+    }
+    if (holdExtras.leadRad) {
+      const a = Units.angleFromRad(Math.abs(holdExtras.leadRad), ang()).toFixed(d);
+      lead.textContent = 'LEAD ' + a + ' ' + Units.ANGLE[ang()].label + ' ' + (holdExtras.leadRad > 0 ? 'RIGHT' : 'LEFT') +
+        ' (' + clickCount(holdExtras.leadRad, rifle) + ' clicks) · target ' +
+        Units.format('wind', state.moving.speedMs, s) + ' ' + Units.label('wind', s) + ' ' +
+        (state.moving.dir === 'left' ? 'right → left' : 'left → right') + '. Included in the reticle hold.';
+      lead.hidden = false;
+    }
+  }
+
+  /** Show/hide fields that only apply in some modes. */
+  function renderVisibility() {
+    const rifle = currentRifle();
+    $('zero-env-fields').hidden = !(rifle.zeroEnv && rifle.zeroEnv.enabled);
+    $('powder-temp-field').hidden = !!state.env.powderFollowsAir;
+    const load = currentCustomLoad();
+    const curve = !!load && load.model === 'CUSTOM';
+    $('drag-curve-field').hidden = !curve;
+    $('drag-curve-status').hidden = !curve;
+    if (curve) {
+      const c = parseDragCurve(load.dragText);
+      $('drag-curve-status').textContent = c.error || (c.count + ' points, Mach ' + c.table[0][0] + ' to ' +
+        c.table[c.table.length - 1][0] + '. The BC box is not used with a custom curve.');
+    }
+    document.querySelectorAll('[data-show="hit-custom"]').forEach(function (el) {
+      el.hidden = state.hit.target !== 'custom';
+    });
+    document.querySelectorAll('.angle-label').forEach(function (el) {
+      el.textContent = Units.ANGLE[ang()].label;
+    });
+    const zonesOn = state.windZones.enabled;
+    const parts = [];
+    if (state.moving.speedMs > 0) parts.push('moving target');
+    if (zonesOn) parts.push('3 wind zones');
+    $('wind-hint').textContent = parts.join(' · ');
+    const trued = [];
+    const spec = loadSpec(rifle);
+    if (spec && spec.chrono) trued.push('MV set');
+    if (spec && spec.trued) trued.push('BC trued');
+    $('truing-hint').textContent = trued.join(' · ');
+  }
+
+  /** Small table helper: headers + rows of text (textContent only). */
+  function fillTable(table, headers, rows) {
+    table.textContent = '';
+    const thead = table.createTHead();
+    const hr = thead.insertRow();
+    headers.forEach(function (h) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+    const body = table.createTBody();
+    rows.forEach(function (r) {
+      const tr = body.insertRow();
+      r.forEach(function (v, i) {
+        const cell = i === 0 ? document.createElement('th') : document.createElement('td');
+        cell.textContent = v;
+        tr.appendChild(cell);
+      });
+    });
+  }
+
+  /** Distances typed as "200, 300, 450" (display units) → sorted metres. */
+  function targetRanges() {
+    const s = sys();
+    const out = [];
+    String(state.targets.list || '').split(/[\s,;]+/).forEach(function (t) {
+      const n = parseFloat(t);
+      if (n > 0 && out.length < 30) out.push(Units.toSI('range', n, s));
+    });
+    return out.sort(function (a, b) { return a - b; });
+  }
+
+  function hitTargetSize() {
+    if (state.hit.target === 'uspsa-a') return { w: 0.15, h: 0.28, name: 'USPSA A zone' };
+    if (state.hit.target === 'uspsa') return { w: 0.45, h: 0.58, name: 'USPSA body' };
+    return { w: state.hit.widthM, h: state.hit.heightM, name: 'target' };
+  }
+
+  /** Work for panels that are open (closed panels cost nothing). */
+  function renderOpenPanels(input, spec, rifle) {
+    const s = sys();
+    const unit = Units.ANGLE[ang()].label;
+    const d = Units.ANGLE[ang()].decimals;
+    const rl = function (m) { return Units.format('range', m, s) + ' ' + Units.label('range', s); };
+    try {
+      if ($('card-panel').open) {
+        const ranges = targetRanges();
+        if (ranges.length) {
+          const pts = Ballistics.solve(Object.assign({}, input, { ranges: ranges, skipLongRun: true })).points;
+          const per = windPerSpeed(input, ranges);
+          const speeds = bracketSpeeds().slice(0, 3);
+          fillTable($('targets-table'),
+            ['Range', 'Elev ' + unit, 'Clicks', 'Wind ' + unit].concat(speeds.map(function (v) {
+              return Units.format('wind', v, s) + ' ' + Units.label('wind', s);
+            }), ['Vel', 'TOF s']),
+            pts.map(function (p) {
+              const e = angleText(p.elev);
+              const w = angleText(p.wind);
+              const c = clickCount(p.elev, rifle);
+              return [Units.format('range', p.range, s),
+                (e.zero ? '' : (e.value > 0 ? 'U ' : 'D ')) + e.text,
+                c === null ? '—' : String(c),
+                (w.zero ? '' : (w.value > 0 ? 'R ' : 'L ')) + w.text]
+                .concat(speeds.map(function (v) { return Units.angleFromRad((per.get(key(p.range)) || 0) * v, ang()).toFixed(d); }))
+                .concat([Units.format('velocity', p.v, s), p.t.toFixed(2)]);
+            }));
+        } else {
+          fillTable($('targets-table'), ['Range'], [['Type distances above']]);
+        }
+      }
+      if ($('truing-panel').open && state.truing.rangeM > 0) {
+        const p = Ballistics.solve(Object.assign({}, input, { ranges: [state.truing.rangeM], skipLongRun: true })).points[0];
+        $('truing-predicted').textContent = p ? 'TruHold currently predicts ' + angleText(p.elev).text + ' ' + unit +
+          ' up at ' + rl(state.truing.rangeM) + ' (MV ' + Units.format('velocity', input.mv, s) + ' ' + Units.label('velocity', s) +
+          ', BC ' + (spec.model === 'CUSTOM' ? 'custom curve' : spec.bc.toFixed(3)) + ', Mach ' + p.mach.toFixed(2) + ' there).' : '';
+        $('true-bc-reset').hidden = !spec.trued;
+      }
+      if ($('tools-panel').open) {
+        const size = hitTargetSize();
+        const ranges = [state.target.rangeM].concat(rangeList(state.dope.intervalM, state.dope.maxM)
+          .filter(function (r) { return r > 0; }).slice(0, 20));
+        const uniq = Array.from(new Set(ranges.map(key))).map(Number).filter(function (r) { return r > 0; });
+        const hp = Ballistics.hitProbability(input, {
+          ranges: uniq, widthM: size.w, heightM: size.h,
+          mvSd: state.hit.mvSdMs, windSd: state.hit.windSdMs, rangeSd: state.hit.rangeSdM,
+          bcSdFrac: (state.hit.bcSdPct || 0) / 100,
+          precisionSd: (state.hit.groupMoa || 0) / 3.08 * Math.PI / 10800  // 5-shot ES ≈ 3.08 SD
+        });
+        const now = hp.find(function (h) { return Math.abs(h.range - state.target.rangeM) < 1e-6; });
+        $('hit-now').textContent = now && isFinite(now.p) ? Math.round(now.p * 100) + ' % first-round hit chance on a ' +
+          size.name + ' at ' + rl(now.range) : '';
+        fillTable($('hit-table'), ['Range', 'Hit %', '± vertical', '± horizontal'],
+          hp.slice().sort(function (a, b) { return a.range - b.range; })
+            .map(function (h) {
+              return [Units.format('range', h.range, s), isFinite(h.p) ? Math.round(h.p * 100) + ' %' : '—',
+                Units.format('drop', h.sy, s) + ' ' + Units.label('drop', s),
+                Units.format('drop', h.sz, s) + ' ' + Units.label('drop', s)];
+            }));
+        const rad = state.ranging.reading;
+        $('ranging-result').textContent = rad > 0 && state.ranging.sizeM > 0
+          ? 'Range ≈ ' + rl(state.ranging.sizeM / rad) : 'Enter the target size and its reading.';
+      }
+    } catch (err) {
+      // A tool failing must never break the hold card.
+    }
   }
 
   function showProblem(text) {
@@ -611,10 +924,13 @@
   function renderHold(p, spec, rifle) {
     const s = sys();
     const zero = Units.format('range', rifle.zeroRangeM, s) + ' ' + Units.label('range', s);
-    $('hold-load').textContent = spec.name + ' · ' + spec.model + ' ' + spec.bc.toFixed(3) + ' · ' +
+    $('hold-load').textContent = spec.name + ' · ' +
+      (spec.model === 'CUSTOM' ? 'custom drag curve' : spec.model + ' ' + spec.bc.toFixed(3) + (spec.trued ? ' (trued)' : '')) + ' · ' +
       Units.format('barrel', rifle.barrelM, s) + ' ' + Units.label('barrel', s) + ' barrel · ' + zero + ' zero';
-    $('hold-mv').textContent = Units.format('velocity', spec.mv, s) + ' ' + Units.label('velocity', s) +
-      (spec.chrono ? ' (yours)' : ' (est.)');
+    const tempNote = Math.abs(spec.mvToday - spec.mv) > 0.05
+      ? ', ' + Units.format('temp', powderTemp(), s) + ' ' + Units.label('temp', s) + ' powder' : '';
+    $('hold-mv').textContent = Units.format('velocity', spec.mvToday, s) + ' ' + Units.label('velocity', s) +
+      (spec.chrono ? ' (yours' : ' (est.') + tempNote + ')';
 
     if (!p) {
       showProblem('The bullet does not reach this range.');
@@ -682,9 +998,12 @@
   function drawReticle(elev, wind, rifle) {
     const optic = opticOf(rifle);
     const def = Reticles.find(optic.id);
+    // Moving target: the lead adds to the horizontal hold (like dialling right).
+    wind += Units.angleFromRad(holdExtras.leadRad || 0, ang());
     const r = Reticles.render(def, {
       unit: ang(), elev: elev, wind: wind, zoom: optic.mag, calMag: optic.calMag,
-      targetRangeM: state.showTarget ? state.target.rangeM : 0
+      targetRangeM: state.showTarget ? state.target.rangeM : 0,
+      holdCurve: state.showRangeLabels ? holdExtras.holdCurve : null
     });
     $('reticle').innerHTML = r.svg;
     lastHold = { elev: elev, wind: wind };
@@ -705,6 +1024,8 @@
         ' (' + (r.targetWidth / r.factor).toFixed(d) + ' ' + Units.ANGLE[ang()].label +
         ' wide), hold point on the A-zone centre.');
     }
+    if (state.showRangeLabels && r.labelled) caption.push('Numbers left of the vertical line: the distance (' + Units.label('range', sys()) + ') each hash holds for, no wind.');
+    if (holdExtras.leadRad) caption.push('Hold includes the moving-target lead.');
     if (r.offView) caption.push('The hold is outside the view (arrow): zoom out or tap Fit.');
     if (def.note) caption.push(def.note);
     $('reticle-caption').textContent = caption.join(' ');
@@ -999,6 +1320,10 @@
       ['Speed of sound', Units.format('velocity', result.speedOfSound, s) + ' ' + Units.label('velocity', s)],
       ['Station pressure', Units.format('pressure', currentPressure(), s) + ' ' + Units.label('pressure', s)],
       ['Stability (Miller Sg)', sgText],
+      ['MV today', Units.format('velocity', spec.mvToday, s) + ' ' + Units.label('velocity', s) + ' (powder ' +
+        Units.format('temp', powderTemp(), s) + ' ' + Units.label('temp', s) + ')'],
+      ['Aerodynamic jump', result.aeroJumpRad ? Units.angleFromRad(Math.abs(result.aeroJumpRad), ang())
+        .toFixed(Units.ANGLE[ang()].decimals + 1) + ' ' + Units.ANGLE[ang()].label + (result.aeroJumpRad < 0 ? ' low' : ' high') : 'none'],
       ['Transonic (Mach 1.2)', rangeOrDash(result.transonicRange)],
       ['Subsonic (Mach 1.0)', rangeOrDash(result.subsonicRange)]
     ];
@@ -1072,6 +1397,253 @@
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tools: truing, point-blank range, ranging, export/import, sensors, print
+  // ---------------------------------------------------------------------------
+  /** Current rifle, load spec and solver input, or null (with a message). */
+  function currentSolveSetup() {
+    const rifle = currentRifle();
+    const spec = loadSpec(rifle);
+    if (!spec || !(spec.bc > 0) || !(spec.mv > 0) || !(spec.weightKg > 0) ||
+        (spec.model === 'CUSTOM' && !spec.dragTable)) {
+      toast('Finish the gun and load first.');
+      return null;
+    }
+    return { rifle: rifle, spec: spec, input: buildInput(rifle, spec, []) };
+  }
+
+  function wireTools() {
+    const s = function () { return sys(); };
+    const vel = function (v) { return Units.format('velocity', v, s()) + ' ' + Units.label('velocity', s()); };
+
+    // Truing: find the MV (or BC) that reproduces the elevation that hit.
+    function runTruing(kind) {
+      const setup = currentSolveSetup();
+      if (!setup) return;
+      const R = state.truing.rangeM;
+      const elev = state.truing.elev;
+      if (!(R > 0) || !(elev > 0)) { toast('Enter the distance and the elevation that hit.'); return; }
+      const rifle = setup.rifle;
+      const spec = setup.spec;
+      const out = $('truing-result');
+      if (kind === 'mv') {
+        const mvToday = Ballistics.trueMv(setup.input, R, elev);
+        if (!isFinite(mvToday)) { out.textContent = 'No MV between −40 % and +50 % matches that. Check the distance and elevation.'; return; }
+        // Store the MV at the load's reference powder temperature.
+        const base = mvToday - (spec.mvToday - spec.mv);
+        rifle.chronoMv[spec.load.id] = base;
+        out.textContent = 'Trued MV: ' + vel(mvToday) + ' today (was ' + vel(spec.mvToday) + '). Saved as this gun\'s MV for this load; "Use estimate" in the Load panel undoes it.';
+      } else {
+        if (spec.model === 'CUSTOM') { out.textContent = 'BC truing scales the custom curve: applied as a factor on its sectional density.'; }
+        const bc = Ballistics.trueBc(setup.input, R, elev);
+        if (!isFinite(bc)) { out.textContent = 'No BC between −60 % and +150 % matches that. True the MV first, or check the numbers.'; return; }
+        rifle.trueBc[spec.load.id] = bc;
+        out.textContent = 'Trued BC: ' + bc.toFixed(3) + ' (' + (spec.publishedBc || spec.bc).toFixed(3) + ' published). Used for this gun and load.';
+      }
+      save(); renderAll();
+    }
+    $('true-mv-btn').addEventListener('click', function () { runTruing('mv'); });
+    $('true-bc-btn').addEventListener('click', function () { runTruing('bc'); });
+    $('true-bc-reset').addEventListener('click', function () {
+      const rifle = currentRifle();
+      delete rifle.trueBc[rifle.loadId];
+      $('truing-result').textContent = 'Back to the published BC.';
+      save(); renderAll();
+    });
+
+    // Maximum point-blank range.
+    let mpbrZero = null;
+    $('mpbr-btn').addEventListener('click', function () {
+      const setup = currentSolveSetup();
+      if (!setup) return;
+      const radius = state.mpbr.diameterM / 2;
+      if (!(radius > 0)) { toast('Enter the vital zone size.'); return; }
+      const sy = s();
+      const rl = function (m) { return Units.format('range', m, sy) + ' ' + Units.label('range', sy); };
+      const pb = Ballistics.pointBlank(setup.input, radius, 1400);
+      if (!isFinite(pb.far)) { $('mpbr-result').textContent = 'Could not find a point-blank range for that size.'; return; }
+      mpbrZero = pb.zeroRange;
+      $('mpbr-result').textContent = 'Zero at ' + rl(pb.zeroRange) + ': the bullet stays within ±' +
+        Units.format('drop', radius, sy) + ' ' + Units.label('drop', sy) + ' of your aim from ' + rl(pb.near) + ' to ' +
+        rl(pb.far) + ' (highest ' + Units.format('drop', pb.apex, sy) + ' ' + Units.label('drop', sy) + ' at ' + rl(pb.apexRange) +
+        '). Hold dead on to ' + rl(pb.far) + '.';
+      $('mpbr-apply').hidden = false;
+    });
+    $('mpbr-apply').addEventListener('click', function () {
+      if (!(mpbrZero > 0)) return;
+      currentRifle().zeroRangeM = mpbrZero;
+      save(); renderAll();
+      toast('Zero set. Re-zero the gun at this distance to match.');
+    });
+
+    // Ranging with the reticle.
+    $('ranging-apply').addEventListener('click', function () {
+      const rad = state.ranging.reading;
+      if (!(rad > 0 && state.ranging.sizeM > 0)) { toast('Enter the target size and its reading.'); return; }
+      state.target.rangeM = state.ranging.sizeM / rad;
+      save(); renderInputs(); schedule();
+      toast('Target range set.');
+    });
+
+    // Export / import guns and custom loads as a file.
+    $('export-btn').addEventListener('click', function () {
+      const data = { app: 'TruHold', kind: 'guns-and-loads', version: 1,
+        exported: new Date().toISOString(), rifles: rifles, customLoads: customLoads };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'truhold-guns-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      toast('Exported ' + rifles.length + ' guns and ' + customLoads.length + ' custom loads.');
+    });
+    $('import-btn').addEventListener('click', function () { $('import-file').click(); });
+    $('import-file').addEventListener('change', function (e) {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function () {
+        let data;
+        try { data = JSON.parse(reader.result); } catch (err) { data = null; }
+        if (!data || data.app !== 'TruHold' || !Array.isArray(data.rifles)) {
+          toast('That file is not a TruHold export.');
+          return;
+        }
+        let added = 0, updated = 0;
+        (Array.isArray(data.customLoads) ? data.customLoads : []).forEach(function (l) {
+          if (!l || typeof l.id !== 'string' || l.id.indexOf('custom:') !== 0) return;
+          const i = customLoads.findIndex(function (x) { return x.id === l.id; });
+          if (i >= 0) customLoads[i] = l; else customLoads.push(l);
+        });
+        data.rifles.forEach(function (r) {
+          if (!r || typeof r.id !== 'string' || typeof r.caliber !== 'string') return;
+          upgradeRifle(r);
+          const i = rifles.findIndex(function (x) { return x.id === r.id; });
+          if (i >= 0) { rifles[i] = r; updated++; } else { rifles.push(r); added++; }
+        });
+        save(); renderAll();
+        toast('Imported: ' + added + ' new gun' + (added === 1 ? '' : 's') + ', ' + updated + ' updated.');
+      };
+      reader.readAsText(file);
+    });
+
+    // GPS: latitude (for Coriolis) and altitude. Works offline on phones.
+    $('gps-btn').addEventListener('click', function () {
+      if (!('geolocation' in navigator)) { toast('No GPS on this device.'); return; }
+      toast('Getting location…');
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        const c = pos.coords;
+        state.env.latitudeDeg = Math.round(c.latitude * 10) / 10;
+        let msg = 'Latitude ' + state.env.latitudeDeg + '°';
+        if (c.altitude !== null && isFinite(c.altitude)) {
+          state.env.pressureMode = 'altitude';
+          state.env.altitudeM = c.altitude;
+          msg += ', altitude ' + Units.format('altitude', c.altitude, s()) + ' ' + Units.label('altitude', s());
+        } else {
+          msg += ' (no altitude from this device)';
+        }
+        save(); renderInputs(); schedule();
+        toast(msg + '.');
+      }, function (err) {
+        toast(err && err.code === 1 ? 'Location access was not allowed.' : 'Could not get a location.');
+      }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+    });
+
+    // Phone tilt (shot angle) and compass (direction of fire).
+    $('tilt-btn').addEventListener('click', function () {
+      function start() {
+        let n = 0, sum = 0, heading = null, done = false;
+        function onOri(e) {
+          if (e.webkitCompassHeading !== undefined && e.webkitCompassHeading !== null) heading = e.webkitCompassHeading;
+          if (e.beta === null || e.beta === undefined) return;
+          n++; sum += e.beta;
+          if (n >= 15) finish();
+        }
+        function onAbs(e) { if (e.alpha !== null && e.alpha !== undefined) heading = (360 - e.alpha) % 360; }
+        function finish() {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          window.removeEventListener('deviceorientation', onOri);
+          window.removeEventListener('deviceorientationabsolute', onAbs);
+          if (!n) { toast('No tilt sensor found on this device.'); return; }
+          const angle = sum / n;
+          if (Math.abs(angle) > 75) { toast('Hold the phone flat along the rifle, top edge to the target.'); return; }
+          state.env.angleDeg = Math.round(angle * 2) / 2;
+          let msg = 'Shot angle ' + state.env.angleDeg + '°';
+          if (heading !== null && isFinite(heading)) {
+            state.env.azimuthDeg = Math.round(heading);
+            msg += ', direction ' + state.env.azimuthDeg + '°';
+          }
+          save(); renderInputs(); schedule();
+          toast(msg + '.');
+        }
+        window.addEventListener('deviceorientation', onOri);
+        window.addEventListener('deviceorientationabsolute', onAbs);
+        const timer = setTimeout(finish, 3000);
+      }
+      if (typeof DeviceOrientationEvent === 'undefined') { toast('No tilt sensor found on this device.'); return; }
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        // iPhone: motion sensors need permission, asked from a tap.
+        DeviceOrientationEvent.requestPermission().then(function (r) {
+          if (r === 'granted') start(); else toast('Motion access was not allowed.');
+        }).catch(function () { toast('Motion access was not allowed.'); });
+      } else {
+        start();
+      }
+    });
+
+    $('print-card').addEventListener('click', printRangeCard);
+  }
+
+  /** Escape text for the printable card's HTML. */
+  function esc(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function printRangeCard() {
+    const setup = currentSolveSetup();
+    if (!setup) return;
+    const rifle = setup.rifle, spec = setup.spec;
+    const sy = sys();
+    const unit = Units.ANGLE[ang()].label;
+    const d = Units.ANGLE[ang()].decimals;
+    const list = targetRanges();
+    const ranges = list.length ? list : rangeList(state.dope.intervalM, state.dope.maxM).filter(function (r) { return r > 0; });
+    const pts = Ballistics.solve(Object.assign({}, setup.input, { ranges: ranges, skipLongRun: true })).points;
+    const per = windPerSpeed(setup.input, ranges);
+    const speeds = bracketSpeeds().slice(0, 3);
+    const u = function (kind, v) { return Units.format(kind, v, sy) + ' ' + Units.label(kind, sy); };
+    const env = state.env;
+    const rows = pts.map(function (p) {
+      const e = angleText(p.elev), w = angleText(p.wind), c = clickCount(p.elev, rifle);
+      return '<tr><th>' + esc(Units.format('range', p.range, sy)) + '</th><td>' + esc((e.zero ? '' : (e.value > 0 ? 'U ' : 'D ')) + e.text) +
+        '</td><td>' + (c === null ? '—' : c) + '</td><td>' + esc((w.zero ? '' : (w.value > 0 ? 'R ' : 'L ')) + w.text) + '</td>' +
+        speeds.map(function (v) { return '<td>' + Units.angleFromRad((per.get(key(p.range)) || 0) * v, ang()).toFixed(d) + '</td>'; }).join('') +
+        '<td>' + esc(Units.format('velocity', p.v, sy)) + '</td><td>' + p.t.toFixed(2) + '</td></tr>';
+    }).join('');
+    $('range-card').innerHTML =
+      '<h1>TruHold range card</h1>' +
+      '<p><b>' + esc(rifle.name) + '</b> · ' + esc(spec.name) + ' · ' + esc(spec.model === 'CUSTOM' ? 'custom curve' : spec.model + ' ' + spec.bc.toFixed(3)) +
+      ' · MV ' + esc(u('velocity', spec.mvToday)) + ' · zero ' + esc(u('range', rifle.zeroRangeM)) +
+      ' · turret ' + esc(rifle.clickValue + ' ' + Units.ANGLE[rifle.clickUnit].label) + '</p>' +
+      '<p>' + esc(u('temp', env.tempC)) + ' · ' + esc(env.pressureMode === 'station' ? u('pressure', env.pressurePa) : u('altitude', env.altitudeM)) +
+      ' · ' + Math.round(env.humidity * 100) + ' % RH · angle ' + (env.angleDeg || 0) + '° · wind ' + esc(u('wind', state.wind.speedMs)) +
+      ' from ' + state.wind.clock + " o'clock · " + esc(new Date().toLocaleDateString()) + '</p>' +
+      '<table><thead><tr><th>' + esc(Units.label('range', sy)) + '</th><th>Elev ' + unit + '</th><th>Clicks</th><th>Wind ' + unit + '</th>' +
+      speeds.map(function (v) { return '<th>' + esc(u('wind', v)) + '</th>'; }).join('') +
+      '<th>' + esc(Units.label('velocity', sy)) + '</th><th>TOF s</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<p class="small">Wind columns: full-value (3/9 o\'clock) holds. Estimates only: confirm with live fire.</p>';
+    document.body.classList.add('printing-card');
+    const done = function () { document.body.classList.remove('printing-card'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    window.print();
   }
 
   function renderAll() {
@@ -1290,13 +1862,15 @@
       save(); applyTheme();
     });
 
+    wireTools();
+
     // Remember which panels are open between visits.
     document.querySelectorAll('details.panel').forEach(function (d) {
       if (state.panels[d.id] !== undefined) d.open = state.panels[d.id];
       d.addEventListener('toggle', function () {
         state.panels[d.id] = d.open;
         save();
-        if (d.id === 'chart-panel' && d.open) schedule(); // redraw at the real width
+        if (d.open) schedule(); // redraw at the real width / fill tools that only run when open
       });
     });
 

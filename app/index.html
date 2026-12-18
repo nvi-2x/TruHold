@@ -110,6 +110,9 @@
         </div>
       </div>
 
+      <p class="lead-line" id="lead-line" hidden></p>
+      <p class="brackets" id="wind-brackets"></p>
+
       <div class="hold-body">
         <div class="reticle-wrap">
           <svg id="reticle" class="reticle" viewBox="-110 -112 220 226" role="img"
@@ -125,6 +128,8 @@
           </div>
           <label class="check target-toggle"><input type="checkbox" data-bind="state.showTarget" data-kind="bool">
             <span>Show USPSA target (aim centre mass)</span></label>
+          <label class="check target-toggle"><input type="checkbox" data-bind="state.showRangeLabels" data-kind="bool">
+            <span>Range at each hash mark</span></label>
           <p class="reticle-caption" id="reticle-caption"></p>
         </div>
         <dl class="stats" id="hold-stats"></dl>
@@ -187,6 +192,27 @@
               <option value="moa">MOA</option>
             </select></label>
         </div>
+
+        <h3 class="subhead">Zero conditions</h3>
+        <label class="check"><input type="checkbox" data-bind="rifle.zeroEnv.enabled" data-kind="bool">
+          <span>I zeroed in different weather than today</span></label>
+        <div class="grid" id="zero-env-fields">
+          <label class="field"><span class="field-label">Temperature at zero <span class="unit" data-unit="temp"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.zeroEnv.tempC" data-kind="temp"></label>
+          <label class="field"><span class="field-label">Altitude at zero <span class="unit" data-unit="altitude"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.zeroEnv.altitudeM" data-kind="altitude"></label>
+          <label class="field"><span class="field-label">Humidity at zero %</span>
+            <input type="number" inputmode="decimal" data-bind="rifle.zeroEnv.humidity" data-kind="percent" min="0" max="100"></label>
+        </div>
+        <p class="note">The zero is worked out in these conditions (and the powder temperature they give), then today's conditions are applied. Leave it off if you zero on the day.</p>
+
+        <h3 class="subhead">Move guns between devices</h3>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="export-btn">Export guns &amp; loads</button>
+          <button type="button" class="btn" id="import-btn">Import file</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden>
+        </div>
+        <p class="note">Saves your guns, custom loads and chrono velocities to a file. Open that file with Import on another device (e.g. send it to your phone).</p>
       </div>
     </details>
 
@@ -207,6 +233,7 @@
             <select data-bind="load.model" data-kind="text">
               <option value="G7">G7</option>
               <option value="G1">G1</option>
+              <option value="CUSTOM">Custom drag curve</option>
             </select></label>
           <label class="field"><span class="field-label">BC (lb/in²)</span>
             <input type="number" inputmode="decimal" data-bind="load.bc" data-kind="number" min="0" step="0.001"></label>
@@ -218,6 +245,9 @@
             <input type="number" inputmode="decimal" data-bind="load.diameterM" data-kind="bulletLength" min="0" step="0.001"></label>
           <label class="field"><span class="field-label">Bullet length <span class="unit" data-unit="bulletLength"></span></span>
             <input type="number" inputmode="decimal" data-bind="load.lengthM" data-kind="bulletLength" min="0" step="0.001"></label>
+          <label class="field wide" id="drag-curve-field" hidden><span class="field-label">Drag curve: one "Mach, Cd" pair per line (the bullet's own Cd, e.g. from Doppler radar data)</span>
+            <textarea rows="6" data-bind="load.dragText" data-kind="text" spellcheck="false" placeholder="0.5, 0.230&#10;1.0, 0.380&#10;1.5, 0.340&#10;2.5, 0.280"></textarea></label>
+          <p class="note wide" id="drag-curve-status" hidden></p>
         </div>
 
         <div class="mv-box">
@@ -225,6 +255,13 @@
             <input type="number" inputmode="decimal" id="mv-input" min="0" placeholder="Estimate"></label>
           <p class="note" id="mv-status"></p>
           <button type="button" class="btn" id="mv-reset" hidden>Use estimate</button>
+          <div class="grid section-gap">
+            <label class="field"><span class="field-label">Powder temp sensitivity <span class="unit" data-unit="sens"></span></span>
+              <input type="number" inputmode="decimal" data-bind="rifle.powder.sensMs" data-kind="sens" step="0.1"></label>
+            <label class="field"><span class="field-label">MV above is at powder temp <span class="unit" data-unit="temp"></span></span>
+              <input type="number" inputmode="decimal" data-bind="rifle.powder.refTempC" data-kind="temp"></label>
+          </div>
+          <p class="note" id="powder-note">Most loads change about 1-2 fps per °F (0 = ignore). Today's MV is shown on the hold card.</p>
           <h3>Estimated MV by barrel length</h3>
           <div class="table-wrap">
             <table class="dope mv-table" id="mv-table"></table>
@@ -261,7 +298,32 @@
             <input type="number" inputmode="decimal" data-bind="state.env.angleDeg" data-kind="number" min="-89" max="89"></label>
           <label class="check"><input type="checkbox" data-bind="state.spinEnabled" data-kind="bool">
             <span>Include spin drift</span></label>
+          <label class="check"><input type="checkbox" data-bind="state.aeroJump" data-kind="bool">
+            <span>Include aerodynamic jump</span></label>
+          <label class="field"><span class="field-label">Scope cant ° (+ right)</span>
+            <input type="number" inputmode="decimal" data-bind="state.env.cantDeg" data-kind="number" min="-45" max="45" step="0.5"></label>
+          <label class="check"><input type="checkbox" data-bind="state.env.powderFollowsAir" data-kind="bool">
+            <span>Powder temp = air temp</span></label>
+          <label class="field" id="powder-temp-field"><span class="field-label">Powder temperature <span class="unit" data-unit="temp"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.env.powderTempC" data-kind="temp"></label>
         </div>
+
+        <h3 class="subhead">Coriolis</h3>
+        <label class="check"><input type="checkbox" data-bind="state.env.coriolis" data-kind="bool">
+          <span>Include Coriolis (matters past ~800 yd)</span></label>
+        <div class="grid">
+          <label class="field"><span class="field-label">Latitude ° (+ N, − S)</span>
+            <input type="number" inputmode="decimal" data-bind="state.env.latitudeDeg" data-kind="number" min="-90" max="90" step="0.1"></label>
+          <label class="field"><span class="field-label">Direction of fire ° (0 N, 90 E)</span>
+            <input type="number" inputmode="decimal" data-bind="state.env.azimuthDeg" data-kind="number" min="0" max="360"></label>
+        </div>
+
+        <h3 class="subhead">Phone sensors</h3>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="gps-btn">Use GPS (latitude, altitude)</button>
+          <button type="button" class="btn" id="tilt-btn">Measure angle &amp; direction</button>
+        </div>
+        <p class="note" id="sensor-note">For angle and direction: lay the phone flat on the rifle (or sight along it) with its top edge pointing at the target, then tap. GPS works without signal on most phones.</p>
         <dl class="readouts" id="readouts"></dl>
       </div>
     </details>
@@ -283,6 +345,138 @@
         <div class="row-actions buttons">
           <button type="button" class="btn" id="copy-csv">Copy as CSV</button>
         </div>
+      </div>
+    </details>
+
+    <!-- ============ WIND ZONES & MOVING TARGET ============ -->
+    <details class="card panel" id="wind-panel">
+      <summary><h2>Wind zones &amp; moving target</h2><span class="summary-hint" id="wind-hint"></span></summary>
+      <div class="panel-body">
+        <h3 class="subhead">Moving target</h3>
+        <div class="grid">
+          <label class="field"><span class="field-label">Target speed <span class="unit" data-unit="wind"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.moving.speedMs" data-kind="wind" min="0" step="0.5"></label>
+          <label class="field"><span class="field-label">Moving</span>
+            <select data-bind="state.moving.dir" data-kind="text">
+              <option value="right">Left → right</option>
+              <option value="left">Right → left</option>
+            </select></label>
+        </div>
+        <p class="note">Walking ≈ 3 mph, jogging ≈ 6 mph. The lead is added to the reticle hold point.</p>
+
+        <h3 class="subhead">Wind zones</h3>
+        <label class="check"><input type="checkbox" data-bind="state.windZones.enabled" data-kind="bool">
+          <span>Use different wind in 3 zones (replaces the single wind)</span></label>
+        <div class="table-wrap">
+          <table class="zones" id="zones-table">
+            <thead><tr><th>Zone</th><th>Up to <span class="unit" data-unit="range"></span></th><th>Speed <span class="unit" data-unit="wind"></span></th><th>From (o'clock)</th></tr></thead>
+            <tbody>
+              <tr><th>Near</th><td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.0.toM" data-kind="range" min="0"></td>
+                <td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.0.speedMs" data-kind="wind" min="0"></td>
+                <td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.0.clock" data-kind="number" min="1" max="12"></td></tr>
+              <tr><th>Middle</th><td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.1.toM" data-kind="range" min="0"></td>
+                <td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.1.speedMs" data-kind="wind" min="0"></td>
+                <td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.1.clock" data-kind="number" min="1" max="12"></td></tr>
+              <tr><th>Far</th><td>beyond</td>
+                <td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.2.speedMs" data-kind="wind" min="0"></td>
+                <td><input type="number" inputmode="decimal" data-bind="state.windZones.zones.2.clock" data-kind="number" min="1" max="12"></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+
+    <!-- ============ TRUING ============ -->
+    <details class="card panel" id="truing-panel">
+      <summary><h2>Truing</h2><span class="summary-hint" id="truing-hint"></span></summary>
+      <div class="panel-body">
+        <p class="note">Shoot a group at a known distance and note the elevation that actually centred it. True the <b>MV</b> first, at a mid distance (bullet still well supersonic, e.g. 400-600 yd). Then true the <b>BC</b> further out (near where it slows to about Mach 1.2).</p>
+        <div class="grid">
+          <label class="field"><span class="field-label">Distance <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.truing.rangeM" data-kind="range" min="1"></label>
+          <label class="field"><span class="field-label">Elevation that hit (<span class="angle-label"></span> up)</span>
+            <input type="number" inputmode="decimal" data-bind="state.truing.elev" data-kind="angle" step="0.05"></label>
+        </div>
+        <p class="note" id="truing-predicted"></p>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="true-mv-btn">True MV</button>
+          <button type="button" class="btn" id="true-bc-btn">True BC</button>
+          <button type="button" class="btn" id="true-bc-reset" hidden>Back to published BC</button>
+        </div>
+        <p class="note" id="truing-result" aria-live="polite"></p>
+      </div>
+    </details>
+
+    <!-- ============ RANGE CARD ============ -->
+    <details class="card panel" id="card-panel">
+      <summary><h2>Range card &amp; targets</h2></summary>
+      <div class="panel-body">
+        <label class="field"><span class="field-label">Target distances <span class="unit" data-unit="range"></span> (separate with commas)</span>
+          <input type="text" inputmode="decimal" data-bind="state.targets.list" data-kind="text" autocomplete="off"></label>
+        <div class="table-wrap" tabindex="0" aria-label="Targets, scrolls sideways">
+          <table class="dope" id="targets-table"></table>
+        </div>
+        <p class="note">Wind columns are full-value (3 or 9 o'clock) wind brackets, as a hold in <span class="angle-label"></span>.</p>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="print-card">Print range card</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- ============ TOOLS ============ -->
+    <details class="card panel" id="tools-panel">
+      <summary><h2>Tools</h2><span class="summary-hint">hit chance · point blank · ranging</span></summary>
+      <div class="panel-body">
+        <h3 class="subhead">Hit probability</h3>
+        <div class="grid">
+          <label class="field"><span class="field-label">Target</span>
+            <select data-bind="state.hit.target" data-kind="text">
+              <option value="uspsa-a">USPSA A zone (6 × 11")</option>
+              <option value="uspsa">USPSA body (18 × 23")</option>
+              <option value="custom">Custom size</option>
+            </select></label>
+          <label class="field" data-show="hit-custom"><span class="field-label">Width <span class="unit" data-unit="drop"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.widthM" data-kind="drop" min="0"></label>
+          <label class="field" data-show="hit-custom"><span class="field-label">Height <span class="unit" data-unit="drop"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.heightM" data-kind="drop" min="0"></label>
+          <label class="field"><span class="field-label">MV spread, SD <span class="unit" data-unit="velocity"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.mvSdMs" data-kind="velocity" min="0"></label>
+          <label class="field"><span class="field-label">Wind call error, ± <span class="unit" data-unit="wind"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.windSdMs" data-kind="wind" min="0"></label>
+          <label class="field"><span class="field-label">Range error, ± <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.rangeSdM" data-kind="range" min="0"></label>
+          <label class="field"><span class="field-label">BC uncertainty %</span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.bcSdPct" data-kind="number" min="0"></label>
+          <label class="field"><span class="field-label">Gun + shooter group, 5-shot MOA</span>
+            <input type="number" inputmode="decimal" data-bind="state.hit.groupMoa" data-kind="number" min="0" step="0.1"></label>
+        </div>
+        <p class="hit-now" id="hit-now"></p>
+        <div class="table-wrap"><table class="dope" id="hit-table"></table></div>
+        <p class="note">An estimate from typical error sizes (1 standard deviation each), aiming at the centre. It shows where hits get unlikely, not a guarantee.</p>
+
+        <h3 class="subhead">Maximum point-blank range</h3>
+        <div class="grid">
+          <label class="field"><span class="field-label">Vital zone diameter <span class="unit" data-unit="drop"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.mpbr.diameterM" data-kind="drop" min="0"></label>
+        </div>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="mpbr-btn">Calculate</button>
+          <button type="button" class="btn" id="mpbr-apply" hidden>Use this zero</button>
+        </div>
+        <p class="note" id="mpbr-result" aria-live="polite"></p>
+
+        <h3 class="subhead">Range with the reticle</h3>
+        <div class="grid">
+          <label class="field"><span class="field-label">Target size <span class="unit" data-unit="drop"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.ranging.sizeM" data-kind="drop" min="0"></label>
+          <label class="field"><span class="field-label">It measures (<span class="angle-label"></span>)</span>
+            <input type="number" inputmode="decimal" data-bind="state.ranging.reading" data-kind="angle" min="0" step="0.05"></label>
+        </div>
+        <p class="hit-now" id="ranging-result"></p>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="ranging-apply">Use as target range</button>
+        </div>
+        <p class="note">Read it at the power your reticle is true at (any power for FFP). USPSA target: 18" wide; IPSC/IDPA heads ≈ 6"; a man ≈ 18" shoulders.</p>
       </div>
     </details>
 
@@ -315,6 +509,7 @@
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <section id="range-card" class="range-card" aria-hidden="true"></section>
 
   <script src="js/units.js"></script>
   <script src="js/solver.js"></script>

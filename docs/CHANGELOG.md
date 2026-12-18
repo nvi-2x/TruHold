@@ -1,12 +1,36 @@
 # Changelog
 
-All notable changes to TruHold (formerly "Ballistic Calculator"). Versions follow [Semantic Versioning](https://semver.org/). The service worker cache name (`sw.js`) is bumped with every release so installed copies update.
+All notable changes to TruHold (formerly "Ballistic Calculator"), newest first. Each release bumps the service worker cache name so installed copies update.
+
+## [0.4.0] - 2026-12-18
+
+Every feature from the comparison with Shooter, Hornady 4DOF, Strelok and Applied Ballistics, except Bluetooth devices (that needs a store app).
+
+### Added
+- **Truing** (Truing panel): enter the distance and the elevation that actually centred your group, then **True MV** (mid distance, supersonic) and **True BC** (further out). The trued MV is saved as the gun's MV for that load; the trued BC overrides the published one (with a button to go back).
+- **Zero conditions** (Gun panel): the weather on the day you zeroed. The zero is solved in those conditions, then today's are applied.
+- **Powder temperature sensitivity** (Load panel): MV change per degree, applied at the air temperature or a separate powder temperature (Environment). The hold card shows today's MV.
+- **Coriolis** (Environment): latitude and direction of fire; both horizontal and vertical (Eötvös) effects.
+- **Aerodynamic jump** (Environment, on by default): Litz's formula; vertical shift from a crosswind at the muzzle.
+- **Scope cant** (Environment): degrees of cant, moves impact sideways and low.
+- **Moving-target lead and wind zones** (Wind zones & moving target panel): the lead is shown on the hold card and added to the reticle hold; near / middle / far wind each get their own speed and direction.
+- **Wind brackets** on the hold card: full-value holds at 5/10/15/20 mph (2/4/6/8 m/s).
+- **Range at each hash mark** (checkbox under the reticle): every hash below centre is labelled with the distance it holds for, with your load and today's conditions.
+- **Range card & targets** panel: holds and wind brackets for any list of distances, and **Print range card**.
+- **Tools** panel:
+  - **Hit probability (WEZ)**: first-round hit chance on a USPSA A zone, USPSA body or custom size, from MV spread, wind-call error, range error, BC uncertainty and gun/shooter group size; a table by distance.
+  - **Maximum point-blank range** for a vital-zone size.
+  - **Range with the reticle** from a target's size and its reading.
+- **Custom drag curves**: a custom load can use its own Mach/Cd table (e.g. Doppler radar data) instead of G1/G7.
+- **Export / import guns and loads** as a file (Gun panel), to move them between devices without a server.
+- **Phone sensors** (Environment): GPS for latitude and altitude, tilt for shot angle, compass for direction of fire.
+- 8 new solver tests (33 in total).
 
 ## [0.3.0] - 2026-12-18
 
 ### Added
-- **USPSA target on the reticle** (checkbox under the zoom row). Draws the standard USPSA/IPSC metric target (≈ 18" × 30", A zone ≈ 5.9" × 11") at its true size for the target range, with the A-zone centre on the hold point, so you see the sight picture when holding centre mass. Works with every optic, zoom level and SFP power. The caption gives the target's width in MIL/MOA.
-- **Preset guns** (Gun panel → Add a preset gun), each with platform, caliber, barrel, twist, sight height, zero, load, optic and turret click value:
+- **USPSA target on the reticle** (checkbox under the zoom row): the standard metric target (≈ 18" × 30", A zone ≈ 5.9" × 11") at true size for the range, A-zone centre on the hold point. Works with every optic, zoom and SFP power.
+- **Preset guns** (Gun panel → Add a preset gun), each with platform, caliber, barrel, twist, sight height, zero, load, optic and turret:
   - Handgun · 4.5" 9mm · red dot (124 gr FMJ, 25 yd zero)
   - AR-15 · 16" 5.56 · red dot (M855, 50 yd zero)
   - AR-10 · 16" .308 · LPVO (M80, 100 yd zero)
@@ -15,13 +39,11 @@ All notable changes to TruHold (formerly "Ballistic Calculator"). Versions follo
   - 300 BLK · 9" · subsonic (220 gr OTM, 50 yd zero)
   - 9mm PCC · 16" · red dot (115 gr FMJ, 25 yd zero)
   - .30-06 · 22" hunting rifle · SFP scope (178 gr ELD-X, 100 yd zero)
-- First run (no saved guns) starts with all presets; existing saved guns are untouched.
-
-- **INSTRUCTIONS.md**: how to install and use TruHold on Windows, Mac, iPhone/iPad and Android.
+- **INSTRUCTIONS.md**: installing and using TruHold on Windows, Mac, iPhone/iPad and Android.
 
 ### Changed
-- **New users start with the 16" AR-15 preset selected** (all presets loaded). Saved guns are only ever stored in the browser's local storage, never in the app's files.
-- **Repository layout:** the app moved into `app/` (page, CSS, JS, icons, manifest, service worker) and the changelog into `docs/`. The top-level `index.html` is a small launcher that opens `app/index.html`, so the GitHub Pages link is unchanged. Saved data is kept (same site, same storage keys).
+- **New users start with all presets, the 16" AR-15 selected.** Existing saved guns are untouched; they live only in the browser, never in the app's files.
+- **Repository layout:** the app moved into `app/` and the changelog into `docs/`. The top-level `index.html` launches `app/index.html`, so the link and saved data are unchanged.
 - With the target shown, the hold point is a small dot, and a small (far) target gets a ring around it so it isn't hidden.
 - **Fit** keeps the whole target in view when it is shown, and stops at 6x on red dots (a typical magnifier) instead of jumping to 40x when the hold is near zero.
 
@@ -31,12 +53,10 @@ All notable changes to TruHold (formerly "Ballistic Calculator"). Versions follo
 ## [0.2.3] - 2026-12-18
 
 ### Added
-- MIT `LICENSE` (free for anyone to use) and a License section in the README.
-- Public repo: https://github.com/nvi-2x/TruHold
+- MIT `LICENSE` and the public repo: https://github.com/nvi-2x/TruHold
 
 ### Changed
-- Renamed the app to **TruHold**: page title, home-screen name, header ("Tru" in the theme accent, "Hold" in the lighter text colour), manifest and README.
-- Service worker cache renamed to `truhold-v0.2.3`. Old caches are cleared automatically. Saved guns, loads and settings are kept: the storage keys are unchanged.
+- Renamed the app to **TruHold** ("Tru" in the theme accent, "Hold" in the lighter text colour). Saved guns, loads and settings are kept.
 
 ## [0.2.2] - 2026-12-18
 
@@ -110,4 +130,3 @@ All notable changes to TruHold (formerly "Ballistic Calculator"). Versions follo
 
 ### Known limitations
 - Built-in load data is not yet verified against manufacturer sheets.
-- Not modelled: Coriolis, aerodynamic jump, custom drag curves, separate zero atmosphere.

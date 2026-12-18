@@ -174,7 +174,10 @@
    * @param {object} o    { unit: 'mil'|'moa', elev, wind (true holds in `unit`,
    *                        elev + = up, wind + = dial right), zoom, calMag (SFP),
    *                        targetRangeM: draw a USPSA target at this range with
-   *                        its centre mass on the hold point (omit for none) }
+   *                        its centre mass on the hold point (omit for none),
+   *                        holdCurve: [{ r, e }] range (display units) and true
+   *                        elevation hold (`unit`) for labelling each hash mark
+   *                        below centre with the distance it holds for }
    * @returns {{svg, factor, zoom, cal, offView, reading: {x, y}}}
    *   factor: reticle units per true unit (≠ 1 only for SFP off calibrated power)
    *   reading: where the hold sits on the reticle, in reticle units
@@ -306,6 +309,31 @@
       });
     }
 
+    // Range labels: the distance each hash mark below centre holds for.
+    let labelled = 0;
+    if (o.holdCurve && o.holdCurve.length > 2) {
+      const cv = o.holdCurve;
+      // Elevation dips (bullet above the line of sight) before the far zero,
+      // so search from the lowest point onward.
+      let start = 0;
+      for (let i = 1; i < cv.length; i++) if (cv[i].e < cv[start].e) start = i;
+      const rangeFor = function (e) {
+        for (let i = start; i < cv.length - 1; i++) {
+          if (cv[i].e <= e && cv[i + 1].e >= e) {
+            return cv[i].r + (cv[i + 1].r - cv[i].r) * (e - cv[i].e) / (cv[i + 1].e - cv[i].e);
+          }
+        }
+        return NaN;
+      };
+      const step = Math.max(minor, niceStep(11 / k)); // every hash, if labels stay ≥ 11 px apart
+      for (let v = step; v * k <= 94; v += step) {
+        const r = rangeFor(v / factor);
+        if (!isFinite(r)) continue;
+        out.push(text(-6, v * k + 2.5, String(Math.round(r)), 'ret-range', 'end'));
+        labelled++;
+      }
+    }
+
     // Hold point and guides. If it is outside the view, point at it from the edge.
     const px = hx * k;
     const py = hy * k;
@@ -335,7 +363,7 @@
     if (def.window) out.push(text(-96, -98, def.window, 'ret-unit'));
 
     return { svg: out.join(''), factor: factor, zoom: zoom, cal: cal, offView: offView,
-      reading: { x: hx, y: hy }, targetWidth: targetWidth };
+      reading: { x: hx, y: hy }, targetWidth: targetWidth, labelled: labelled };
   }
 
   const Reticles = {

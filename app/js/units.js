@@ -26,6 +26,9 @@
     J:    { label: 'J',      factor: 1 },
     inHg: { label: 'inHg',   factor: 3386.389 },
     hPa:  { label: 'hPa',    factor: 100 },
+    // Powder temperature sensitivity: 1 fps per °F = 0.3048 m/s per 5/9 °C.
+    fpsF: { label: 'fps/°F', factor: 0.3048 * 9 / 5 },
+    mpsC: { label: 'm/s/°C', factor: 1 },
     F:    { label: '°F' },
     C:    { label: '°C' }
   };
@@ -35,19 +38,19 @@
     imperial: {
       range: 'yd', drop: 'in', sight: 'in', velocity: 'fps', wind: 'mph',
       energy: 'ftlb', temp: 'F', pressure: 'inHg', altitude: 'ft',
-      weight: 'gr', bulletLength: 'in', twist: 'in', barrel: 'in'
+      weight: 'gr', bulletLength: 'in', twist: 'in', barrel: 'in', sens: 'fpsF'
     },
     metric: {
       range: 'm', drop: 'cm', sight: 'cm', velocity: 'mps', wind: 'mps',
       energy: 'J', temp: 'C', pressure: 'hPa', altitude: 'm',
-      weight: 'g', bulletLength: 'mm', twist: 'mm', barrel: 'cm'
+      weight: 'g', bulletLength: 'mm', twist: 'mm', barrel: 'cm', sens: 'mpsC'
     }
   };
 
   // Sensible number of decimals to show for each display unit.
   const DECIMALS = {
     yd: 0, m: 0, in: 1, cm: 1, mm: 1, ft: 0, fps: 0, mps: 0, mph: 1, kmh: 1,
-    gr: 1, g: 2, ftlb: 0, J: 0, inHg: 2, hPa: 0, F: 0, C: 1
+    gr: 1, g: 2, ftlb: 0, J: 0, inHg: 2, hPa: 0, F: 0, C: 1, fpsF: 1, mpsC: 2
   };
 
   function unitFor(kind, system) {

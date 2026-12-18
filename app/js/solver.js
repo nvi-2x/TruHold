@@ -24,6 +24,7 @@
   const DT = 0.0005;                 // RK4 time step, s (0.5 ms)
   const MAX_TIME = 30;               // safety stop for a single trajectory, s
   const MIN_SPEED = 30;              // stop integrating below this speed, m/s
+  const EARTH_OMEGA = 7.292115e-5;   // Earth's rotation rate, rad/s
 
   // ---------------------------------------------------------------------------
   // Standard drag tables: [Mach, Cd] pairs, as published.
@@ -70,9 +71,16 @@
   const DRAG_TABLES = { G1: G1, G7: G7 };
 
   /** Drag coefficient at a Mach number, linearly interpolated (clamped at the ends). */
-  function dragCoefficient(model, mach) {
-    const table = DRAG_TABLES[model];
-    if (!table) throw new Error('Unknown drag model: ' + model);
+  /**
+   * Drag coefficient at a Mach number, linearly interpolated.
+   * model 'G1' | 'G7', or 'CUSTOM' with `custom` = [[mach, cd], ...] sorted by
+   * Mach (a measured drag curve). With CUSTOM the "BC" passed to the solver is
+   * the bullet's sectional density (lb/in²), because the curve is the bullet's
+   * own Cd rather than a reference projectile's.
+   */
+  function dragCoefficient(model, mach, custom) {
+    const table = model === 'CUSTOM' ? custom : DRAG_TABLES[model];
+    if (!table || !table.length) throw new Error('Unknown drag model: ' + model);
     if (mach <= table[0][0]) return table[0][1];
     const last = table[table.length - 1];
     if (mach >= last[0]) return last[1];
@@ -204,20 +212,36 @@
     const bcSI = env.bc * LB_PER_IN2_TO_KG_PER_M2;
     const k = (Math.PI / 8) * env.density / bcSI;
     const c = env.speedOfSound;
+    const zones = env.windZones || null; // [{ toM, wx, wz }] sorted by toM; last applies beyond
+    const om = env.omega || null;        // Earth rotation in the LOS frame [x, y, z], rad/s
+
+    function windAt(x) {
+      if (!zones) return [env.wx, env.wz];
+      for (let i = 0; i < zones.length - 1; i++) {
+        if (x < zones[i].toM) return [zones[i].wx, zones[i].wz];
+      }
+      const last = zones[zones.length - 1];
+      return [last.wx, last.wz];
+    }
 
     // Acceleration for a state vector s = [x, y, z, vx, vy, vz].
     function deriv(s) {
-      const rvx = s[3] - env.wx;
+      const w = windAt(s[0]);
+      const rvx = s[3] - w[0];
       const rvy = s[4];
-      const rvz = s[5] - env.wz;
+      const rvz = s[5] - w[1];
       const speed = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
-      const drag = k * dragCoefficient(env.dragModel, speed / c) * speed;
-      return [
-        s[3], s[4], s[5],
-        -drag * rvx + env.gx,
-        -drag * rvy + env.gy,
-        -drag * rvz
-      ];
+      const drag = k * dragCoefficient(env.dragModel, speed / c, env.dragTable) * speed;
+      let ax = -drag * rvx + env.gx;
+      let ay = -drag * rvy + env.gy;
+      let az = -drag * rvz;
+      if (om) {
+        // Coriolis: a = −2 Ω × v (ground velocity).
+        ax += -2 * (om[1] * s[5] - om[2] * s[4]);
+        ay += -2 * (om[2] * s[3] - om[0] * s[5]);
+        az += -2 * (om[0] * s[4] - om[1] * s[3]);
+      }
+      return [s[3], s[4], s[5], ax, ay, az];
     }
 
     function add(s, d, h) {
@@ -226,8 +250,9 @@
     }
 
     function machOf(s) {
-      const rvx = s[3] - env.wx;
-      const rvz = s[5] - env.wz;
+      const w = windAt(s[0]);
+      const rvx = s[3] - w[0];
+      const rvz = s[5] - w[1];
       return Math.sqrt(rvx * rvx + s[4] * s[4] + rvz * rvz) / c;
     }
 
@@ -298,10 +323,17 @@
   /**
    * Find the bore angle (rad, relative to the line of sight) that zeroes the
    * rifle at `zeroRange`: level shot, no wind. Secant method.
+   * `base` may carry zeroDensity / zeroSpeedOfSound / zeroMv: the conditions
+   * on the day the rifle was zeroed (default: today's).
    */
   function solveZeroAngle(base) {
+    const zb = Object.assign({}, base, {
+      density: base.zeroDensity || base.density,
+      speedOfSound: base.zeroSpeedOfSound || base.speedOfSound,
+      mv: base.zeroMv || base.mv
+    });
     function yAtZero(angle) {
-      const r = integrate(Object.assign({}, base, {
+      const r = integrate(Object.assign({}, zb, {
         boreAngle: angle, gx: 0, gy: -G, wx: 0, wz: 0,
         ranges: [base.zeroRange], maxRange: base.zeroRange
       }));
@@ -330,6 +362,15 @@
    *   windSpeed (m/s), windClock (1..12, 12 = headwind, 3 = from the right),
    *   spin: null or { twistM, rightHand, diameterM, lengthM },
    *   ranges: array of metres (any order; returned sorted)
+   * Optional:
+   *   zero: { tempC, pressurePa, humidity, mv } conditions when zeroed (default: today's)
+   *   windZones: [{ toM, speed, clock }] wind by distance (replaces windSpeed/windClock);
+   *              each zone applies up to toM, the last one beyond
+   *   coriolis: { latitude (rad, + north), azimuth (rad, 0 = north, + clockwise) }
+   *   aeroJump: true to add Litz aerodynamic jump (needs spin data)
+   *   cant: rad, + = rifle rotated clockwise (top to the right); assumes you dial elevation
+   *   dragTable: [[mach, cd], ...] when dragModel is 'CUSTOM' (bc = sectional density)
+   *   skipLongRun: true to skip the transonic/subsonic run (faster; used by truing etc.)
    * @returns {object}
    *   { points, zeroAngle, density, speedOfSound, sg, transonicRange, subsonicRange }
    *   each point: { range, y, z, spinDrift, v, mach, t, energy, elev, wind }
@@ -342,6 +383,7 @@
     const atm = atmosphere(input.tempC, input.pressurePa, input.humidity);
     const base = {
       dragModel: input.dragModel,
+      dragTable: input.dragTable || null,
       bc: input.bc,
       mv: input.mv,
       sightHeight: input.sightHeight,
@@ -349,9 +391,37 @@
       density: atm.density,
       speedOfSound: atm.speedOfSound
     };
+    if (input.zero) {
+      const z = input.zero;
+      const zatm = atmosphere(
+        z.tempC !== undefined ? z.tempC : input.tempC,
+        z.pressurePa !== undefined ? z.pressurePa : input.pressurePa,
+        z.humidity !== undefined ? z.humidity : input.humidity);
+      base.zeroDensity = zatm.density;
+      base.zeroSpeedOfSound = zatm.speedOfSound;
+      base.zeroMv = z.mv || input.mv;
+    }
     const zeroAngle = solveZeroAngle(base);
 
-    const theta = (input.windClock % 12) * Math.PI / 6; // 30° per hour
+    // Wind vector from speed and clock (30° per hour; 12 = headwind).
+    function windVec(speed, clock) {
+      const th = (clock % 12) * Math.PI / 6;
+      return [-speed * Math.cos(th), -speed * Math.sin(th)];
+    }
+    const w0 = windVec(input.windSpeed || 0, input.windClock || 12);
+    let zones = null;
+    if (input.windZones && input.windZones.length) {
+      zones = input.windZones.slice().sort(function (a, b) { return a.toM - b.toM; })
+        .map(function (zn) { const v = windVec(zn.speed, zn.clock); return { toM: zn.toM, wx: v[0], wz: v[1] }; });
+    }
+    let omega = null;
+    if (input.coriolis && isFinite(input.coriolis.latitude) && isFinite(input.coriolis.azimuth)) {
+      const lat = input.coriolis.latitude;
+      const az = input.coriolis.azimuth;
+      omega = [EARTH_OMEGA * Math.cos(lat) * Math.cos(az), EARTH_OMEGA * Math.sin(lat),
+        -EARTH_OMEGA * Math.cos(lat) * Math.sin(az)];
+    }
+
     const ranges = input.ranges.slice().sort(function (a, b) { return a - b; });
     const maxRange = ranges.length ? ranges[ranges.length - 1] : 0;
 
@@ -359,8 +429,10 @@
       boreAngle: zeroAngle,
       gx: -G * Math.sin(input.shotAngle || 0),
       gy: -G * Math.cos(input.shotAngle || 0),
-      wx: -input.windSpeed * Math.cos(theta),
-      wz: -input.windSpeed * Math.sin(theta),
+      wx: w0[0],
+      wz: w0[1],
+      windZones: zones,
+      omega: omega,
       ranges: ranges,
       maxRange: maxRange
     }));
@@ -374,38 +446,194 @@
       });
     }
 
+    // Aerodynamic jump (Litz): a crosswind at the muzzle shifts impact
+    // vertically by a fixed angle. MOA per mph of crosswind:
+    //   0.01·Sg − 0.0024·L + 0.032   (L = bullet length in calibers)
+    // Right-hand twist: wind from the right → impact low (from the left → high).
+    let jumpRad = 0;
+    if (input.aeroJump && input.spin && sg > 0) {
+      const lCal = input.spin.lengthM / input.spin.diameterM;
+      const moaPerMph = Math.max(0, 0.01 * sg - 0.0024 * lCal + 0.032);
+      const firstZone = zones ? zones[0] : { wz: w0[1] };
+      const fromRightMph = -firstZone.wz / 0.44704; // wz < 0 when the wind blows from the right
+      jumpRad = -(input.spin.rightHand ? 1 : -1) * moaPerMph * fromRightMph * Math.PI / 10800;
+    }
+    const cant = input.cant || 0;
+
     const points = run.points.map(function (p) {
       const spin = input.spin ? spinDrift(sg, p.t, input.spin.rightHand) : 0;
-      const z = p.z + spin;
+      let y = p.y + jumpRad * p.range;
+      let z = p.z + spin;
+      if (cant) {
+        // Canting rotates the bore's rise above the gravity curve (h) about
+        // the line of sight: part of it goes sideways, and some height is lost.
+        const h = p.range * Math.tan(zeroAngle) - input.sightHeight - p.y;
+        z += h * Math.sin(cant);
+        y -= h * (1 - Math.cos(cant));
+      }
       return {
         range: p.range,
-        y: p.y,
+        y: y,
         z: z,
         spinDrift: spin,
+        aeroJump: jumpRad * p.range,
         v: p.v,
         mach: p.mach,
         t: p.t,
         energy: 0.5 * input.massKg * p.v * p.v,
-        elev: p.range > 0 ? Math.atan2(-p.y, p.range) : 0,
+        elev: p.range > 0 ? Math.atan2(-y, p.range) : 0,
         wind: p.range > 0 ? Math.atan2(-z, p.range) : 0
       };
     });
 
     // Transonic / subsonic distances: a separate long, level, no-wind run.
-    const longRun = integrate(Object.assign({}, base, {
-      boreAngle: zeroAngle, gx: 0, gy: -G, wx: 0, wz: 0, ranges: [], maxRange: 4000,
-      stopMach: 0.95
-    }));
+    const longRun = input.skipLongRun ? { transonicRange: NaN, subsonicRange: NaN } :
+      integrate(Object.assign({}, base, {
+        boreAngle: zeroAngle, gx: 0, gy: -G, wx: 0, wz: 0, ranges: [], maxRange: 4000,
+        stopMach: 0.95
+      }));
 
     return {
       points: points,
       zeroAngle: zeroAngle,
+      aeroJumpRad: jumpRad,
       density: atm.density,
       speedOfSound: atm.speedOfSound,
       sg: sg,
       transonicRange: longRun.transonicRange,
       subsonicRange: longRun.subsonicRange
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Truing, point-blank range, hit probability
+  // ---------------------------------------------------------------------------
+
+  /** Elevation correction (rad) at one range for `input` (no long run). */
+  function elevAt(input, rangeM) {
+    const r = solve(Object.assign({}, input, { ranges: [rangeM], skipLongRun: true }));
+    return r.points.length ? r.points[0].elev : NaN;
+  }
+
+  /**
+   * Bisection on one input value so the elevation at `rangeM` matches the
+   * observed correction `elevRad` (the dial/hold that actually hit centre).
+   * Elevation falls as `key` (mv or bc) rises.
+   */
+  function trueValue(input, key, lo, hi, rangeM, elevRad) {
+    const f = function (v) {
+      const o = Object.assign({}, input);
+      o[key] = v;
+      if (key === 'mv' && o.zero) o.zero = Object.assign({}, o.zero, { mv: o.zero.mv ? o.zero.mv * v / input.mv : v });
+      return elevAt(o, rangeM) - elevRad;
+    };
+    let flo = f(lo);
+    let fhi = f(hi);
+    if (!(flo > 0 && fhi < 0)) return NaN; // observed value is outside the search window
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      const fm = f(mid);
+      if (fm > 0) { lo = mid; flo = fm; } else { hi = mid; fhi = fm; }
+      if (hi - lo < 1e-4 * mid) break;
+    }
+    return (lo + hi) / 2;
+  }
+
+  /** Muzzle velocity (m/s) that matches an observed elevation at a range. */
+  function trueMv(input, rangeM, elevRad) {
+    return trueValue(input, 'mv', input.mv * 0.6, input.mv * 1.5, rangeM, elevRad);
+  }
+
+  /** BC that matches an observed elevation at a (longer) range. */
+  function trueBc(input, rangeM, elevRad) {
+    return trueValue(input, 'bc', input.bc * 0.4, input.bc * 2.5, rangeM, elevRad);
+  }
+
+  /**
+   * Maximum point-blank range: the zero that keeps the bullet within ±radius
+   * of the line of sight for as far as possible (level, no wind).
+   * @returns {{zeroRange, near, far, apex, apexRange}} metres
+   */
+  function pointBlank(input, radiusM, maxRangeM) {
+    const step = 1;
+    const maxR = maxRangeM || 1000;
+    const ranges = [];
+    for (let r = step; r <= maxR; r += step) ranges.push(r);
+    const calm = Object.assign({}, input, { windSpeed: 0, windZones: null, shotAngle: 0, cant: 0,
+      coriolis: null, aeroJump: false, skipLongRun: true, ranges: ranges });
+    function shape(zero) {
+      const pts = solve(Object.assign({}, calm, { zeroRange: zero })).points;
+      let apex = -Infinity, apexRange = 0;
+      pts.forEach(function (p) { if (p.y > apex) { apex = p.y; apexRange = p.range; } });
+      return { pts: pts, apex: apex, apexRange: apexRange };
+    }
+    // The apex rises with the zero distance: find the zero where apex = radius.
+    let lo = 5, hi = Math.min(maxR, 800);
+    if (shape(hi).apex < radiusM) hi = maxR;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (shape(mid).apex > radiusM) hi = mid; else lo = mid;
+      if (hi - lo < 0.2) break;
+    }
+    const best = shape(lo);
+    let near = 0;
+    let far = NaN;
+    for (let i = 0; i < best.pts.length; i++) {
+      const p = best.pts[i];
+      if (p.y >= -radiusM && near === 0) near = p.range;
+      if (p.range > best.apexRange && p.y < -radiusM) { far = best.pts[Math.max(0, i - 1)].range; break; }
+    }
+    return { zeroRange: lo, near: near, far: far, apex: best.apex, apexRange: best.apexRange };
+  }
+
+  /** Error function (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7). */
+  function erf(x) {
+    const sgn = x < 0 ? -1 : 1;
+    const ax = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * ax);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+      t * Math.exp(-ax * ax);
+    return sgn * y;
+  }
+
+  /**
+   * Hit probability on a rectangle centred on the aim point, from the main
+   * error sources (normal, independent). Sensitivities come from small
+   * changes to the inputs (finite differences), so this is fast.
+   * @param {object} input  solver input (ranges are taken from opts.ranges)
+   * @param {object} o  { ranges, widthM, heightM, mvSd (m/s), windSd (m/s crosswind),
+   *                      rangeSd (m), bcSdFrac (e.g. 0.02), precisionSd (rad, per axis) }
+   * @returns {Array<{range, p, sy, sz}>}  p = 0..1; sy/sz = 1-SD miss at the target (m)
+   */
+  function hitProbability(input, o) {
+    const ranges = o.ranges.slice().sort(function (a, b) { return a - b; });
+    const extra = ranges.map(function (r) { return r + 5; });
+    const run = function (patch) {
+      return solve(Object.assign({}, input, patch, { ranges: ranges.concat(extra), skipLongRun: true })).points;
+    };
+    const base = run({});
+    const dMv = run({ mv: input.mv + 1, zero: input.zero ? Object.assign({}, input.zero, { mv: (input.zero.mv || input.mv) + 1 }) : undefined });
+    const dBc = run({ bc: input.bc * 1.01 });
+    const calm = run({ windSpeed: 0, windZones: null });
+    const cross = run({ windSpeed: 1, windClock: 3, windZones: null });
+    const byRange = function (pts, r) { return pts.find(function (p) { return Math.abs(p.range - r) < 1e-6; }); };
+    return ranges.map(function (r) {
+      const b = byRange(base, r);
+      const b5 = byRange(base, r + 5);
+      if (!b || !b5) return { range: r, p: NaN, sy: NaN, sz: NaN };
+      const yMv = (byRange(dMv, r).y - b.y);                  // m per (m/s)
+      const yBc = (byRange(dBc, r).y - b.y) / 0.01;           // m per 100 % BC
+      const zW = (byRange(cross, r).z - byRange(calm, r).z);  // m per (m/s) crosswind
+      // Range error: the hold is set for r but the target is at r ± δ.
+      const yR = (b5.elev - b.elev) / 5 * r;                  // m per m of range error
+      const prec = (o.precisionSd || 0) * r;
+      const sy = Math.sqrt(Math.pow(yMv * (o.mvSd || 0), 2) + Math.pow(yBc * (o.bcSdFrac || 0), 2) +
+        Math.pow(yR * (o.rangeSd || 0), 2) + prec * prec);
+      const sz = Math.sqrt(Math.pow(zW * (o.windSd || 0), 2) + prec * prec);
+      const px = sz > 0 ? erf(o.widthM / 2 / (Math.SQRT2 * sz)) : 1;
+      const py = sy > 0 ? erf(o.heightM / 2 / (Math.SQRT2 * sy)) : 1;
+      return { range: r, p: px * py, sy: sy, sz: sz };
+    });
   }
 
   const Ballistics = {
@@ -418,7 +646,12 @@
     millerStability: millerStability,
     spinDrift: spinDrift,
     barrelVelocity: barrelVelocity,
-    solve: solve
+    solve: solve,
+    trueMv: trueMv,
+    trueBc: trueBc,
+    pointBlank: pointBlank,
+    hitProbability: hitProbability,
+    erf: erf
   };
 
   // `module.exports` exists only in Node; in the browser we attach a global.

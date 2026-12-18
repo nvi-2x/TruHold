@@ -279,4 +279,75 @@ test('every preset gun uses a caliber, platform, load and optic that exist', fun
   });
 });
 
+// ---------------------------------------------------------------------------
+// v0.4.0 physics and tools
+// ---------------------------------------------------------------------------
+const T_IN = 0.0254, T_YD = 0.9144, T_FPS = 0.3048;
+const T_BASE = { dragModel: 'G7', bc: 0.326, mv: 2710 * T_FPS, massKg: 140 * 0.06479891e-3,
+  sightHeight: 1.75 * T_IN, zeroRange: 100 * T_YD, tempC: 15, pressurePa: 101325, humidity: 0.5,
+  shotAngle: 0, windSpeed: 0, windClock: 3,
+  spin: { twistM: 8 * T_IN, rightHand: true, diameterM: 0.264 * T_IN, lengthM: 1.37 * T_IN },
+  ranges: [1000 * T_YD], skipLongRun: true };
+function tp(o) { return Ballistics.solve(Object.assign({}, T_BASE, o)).points[0]; }
+
+test('Coriolis at 45° N, 1000 yd: ~2.5" right firing north, ~2.5" high firing east', function () {
+  const ref = tp({ spin: null });
+  const n = tp({ spin: null, coriolis: { latitude: Math.PI / 4, azimuth: 0 } });
+  const e = tp({ spin: null, coriolis: { latitude: Math.PI / 4, azimuth: Math.PI / 2 } });
+  near((n.z - ref.z) / T_IN, 2.5, 0.3, 'north: right');
+  near((e.y - ref.y) / T_IN, 2.5, 0.3, 'east: high');
+});
+
+test('aerodynamic jump: 10 mph from the right, right twist → ~0.37 MOA low', function () {
+  const w = tp({ windSpeed: 10 * 0.44704 });
+  const j = tp({ windSpeed: 10 * 0.44704, aeroJump: true });
+  near((j.elev - w.elev) * 10800 / Math.PI, 0.37, 0.08, 'extra dial up (MOA)');
+});
+
+test('scope cant 5° right at 1000 yd moves impact right ~28-31" and slightly low', function () {
+  const ref = tp({ spin: null });
+  const c = tp({ spin: null, cant: 5 * Math.PI / 180 });
+  near((c.z - ref.z) / T_IN, 30, 3, 'right');
+  assert.ok(c.y < ref.y, 'low');
+});
+
+test('wind zones with equal wind match a single wind', function () {
+  const one = tp({ windSpeed: 4.47 });
+  const zones = tp({ windZones: [{ toM: 300, speed: 4.47, clock: 3 }, { toM: 2000, speed: 4.47, clock: 3 }] });
+  near(zones.z, one.z, 1e-9, 'same drift');
+});
+
+test('truing recovers MV and BC from an observed elevation', function () {
+  const obsMv = tp({ mv: 2650 * T_FPS }).elev;
+  near(Ballistics.trueMv(T_BASE, 1000 * T_YD, obsMv) / T_FPS, 2650, 1, 'MV');
+  const obsBc = tp({ bc: 0.300 }).elev;
+  near(Ballistics.trueBc(T_BASE, 1000 * T_YD, obsBc), 0.300, 0.001, 'BC');
+});
+
+test('custom drag curve equal to G7 (bc = form factor) reproduces the G7 result', function () {
+  // CUSTOM uses the bullet's own Cd with bc = sectional density. Feeding the
+  // G7 table scaled by the form factor i = SD / BC must give the same path.
+  const sd = (140 / 7000) / (0.264 * 0.264);
+  const i = sd / 0.326;
+  const table = Ballistics.DRAG_TABLES.G7.map(function (r) { return [r[0], r[1] * i]; });
+  const custom = tp({ dragModel: 'CUSTOM', dragTable: table, bc: sd, spin: null });
+  near(custom.y, tp({ spin: null }).y, 1e-6, 'same drop');
+});
+
+test('maximum point-blank range: .308 168 gr, 8" vital zone', function () {
+  const pb = Ballistics.pointBlank(Object.assign({}, T_BASE, { dragModel: 'G1', bc: 0.462, mv: 2650 * T_FPS,
+    sightHeight: 1.5 * T_IN, spin: null }), 4 * T_IN, 600);
+  near(pb.zeroRange / T_YD, 250, 15, 'zero');
+  near(pb.far / T_YD, 295, 15, 'MPBR');
+  near(pb.apex / T_IN, 4, 0.1, 'apex = radius');
+});
+
+test('hit probability falls with range and stays within 0..1', function () {
+  const hp = Ballistics.hitProbability(T_BASE, { ranges: [300 * T_YD, 1000 * T_YD], widthM: 18 * T_IN, heightM: 30 * T_IN,
+    mvSd: 10 * T_FPS, windSd: 2 * 0.44704, rangeSd: 5 * T_YD, bcSdFrac: 0.02, precisionSd: 0.3 * Math.PI / 10800 });
+  assert.ok(hp[0].p > 0.95 && hp[0].p <= 1, 'near: ~100 %');
+  assert.ok(hp[1].p < hp[0].p && hp[1].p > 0, 'far: lower');
+  near(Ballistics.erf(1), 0.8427, 1e-4, 'erf');
+});
+
 console.log('\n' + passed + ' tests passed');

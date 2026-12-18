@@ -490,7 +490,7 @@ h3 {
 .field-label { font-size: 0.8rem; color: var(--muted); }
 .field-label .unit { font-size: inherit; }
 
-input[type="number"], input[type="text"], select {
+input[type="number"], input[type="text"], select, textarea {
   width: 100%;
   min-height: 44px;
   padding: 8px 10px;
@@ -501,7 +501,8 @@ input[type="number"], input[type="text"], select {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-input:focus, select:focus { border-color: var(--hi-b); }
+input:focus, select:focus, textarea:focus { border-color: var(--hi-b); }
+textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.4; }
 input::placeholder { color: var(--muted); opacity: 0.8; }
 
 .check {
@@ -661,4 +662,28 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
   .topbar, .steppers, .reticle, .chart, .chart-readout, .wide-seg, .buttons, .footer, .toast { display: none !important; }
   body { background: #fff; color: #000; }
   .card { box-shadow: none; border-color: #999; }
+  /* "Print range card": print only the card. */
+  body.printing-card > *:not(#range-card) { display: none !important; }
+  body.printing-card #range-card { display: block; }
 }
+
+/* ---------- v0.4.0 additions ---------- */
+.subhead { margin: 18px 0 6px; }
+.lead-line {
+  margin: 10px 0 0; padding: 8px 12px; border-radius: 10px;
+  background: var(--hi-soft); color: var(--text); font-weight: 700; font-size: 0.9rem;
+}
+.brackets { margin: 8px 0 0; font-size: 0.82rem; color: var(--muted); }
+.hit-now { font-weight: 700; margin: 10px 0 4px; }
+.zones { width: 100%; border-collapse: collapse; }
+.zones th, .zones td { padding: 4px; text-align: left; font-size: 0.85rem; }
+.zones input { min-width: 70px; }
+.ret-range { fill: var(--hi-b); font-size: 7px; font-weight: 700; font-family: inherit; }
+.range-card { display: none; }
+.range-card { color: #000; background: #fff; font-family: system-ui, sans-serif; }
+.range-card h1 { font-size: 16pt; margin: 0 0 4pt; }
+.range-card p { margin: 2pt 0; font-size: 9.5pt; }
+.range-card .small { font-size: 8pt; color: #333; margin-top: 6pt; }
+.range-card table { border-collapse: collapse; width: 100%; margin-top: 6pt; font-size: 10pt; }
+.range-card th, .range-card td { border: 1px solid #555; padding: 2pt 5pt; text-align: right; }
+.range-card thead th { background: #e6e6e6; }
