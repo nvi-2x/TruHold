@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ballistic Calculator</title>
+  <meta name="description" content="Offline point-mass ballistic calculator: hold card, DOPE table and graphs.">
+  <meta name="theme-color" content="#1b1712" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#efe8db" media="(prefers-color-scheme: light)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">Ballistic<span>Calc</span></h1>
+    <div class="toggles">
+      <div class="seg" role="group" aria-label="Unit system">
+        <button type="button" data-units="imperial">Imperial</button>
+        <button type="button" data-units="metric">Metric</button>
+      </div>
+      <div class="seg" role="group" aria-label="Angle unit">
+        <button type="button" data-angle="mil">MIL</button>
+        <button type="button" data-angle="moa">MOA</button>
+      </div>
+      <button type="button" class="icon-btn" id="theme-btn" aria-label="Theme: auto">◐</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ============ HOLD CARD (first screen) ============ -->
+    <section class="card hold" aria-labelledby="hold-title">
+      <div class="hold-head">
+        <h2 id="hold-title" class="visually-hidden">Hold card</h2>
+        <label class="field compact grow">
+          <span class="field-label">Rifle</span>
+          <select id="quick-rifle" aria-label="Rifle"></select>
+        </label>
+      </div>
+      <p class="load-line" id="hold-load"></p>
+      <div class="mv-line">
+        <span class="field-label">Muzzle velocity</span>
+        <strong id="hold-mv"></strong>
+        <button type="button" class="link-btn" id="hold-mv-edit">Edit MV</button>
+      </div>
+
+      <div class="steppers">
+        <div class="stepper">
+          <span class="field-label" id="range-label">Target range</span>
+          <div class="stepper-row">
+            <button type="button" class="step" data-step="state.target.rangeM" data-dir="-1" aria-label="Decrease range">−</button>
+            <input type="number" inputmode="decimal" id="target-range" data-bind="state.target.rangeM"
+                   data-kind="range" data-stepsize="25" min="0" aria-labelledby="range-label">
+            <button type="button" class="step" data-step="state.target.rangeM" data-dir="1" aria-label="Increase range">+</button>
+            <span class="unit" data-unit="range"></span>
+          </div>
+        </div>
+        <div class="stepper">
+          <span class="field-label" id="wind-label">Wind speed</span>
+          <div class="stepper-row">
+            <button type="button" class="step" data-step="state.wind.speedMs" data-dir="-1" aria-label="Decrease wind">−</button>
+            <input type="number" inputmode="decimal" data-bind="state.wind.speedMs" data-kind="wind"
+                   data-stepsize="1" min="0" aria-labelledby="wind-label">
+            <button type="button" class="step" data-step="state.wind.speedMs" data-dir="1" aria-label="Increase wind">+</button>
+            <span class="unit" data-unit="wind"></span>
+          </div>
+        </div>
+        <div class="stepper">
+          <span class="field-label" id="clock-label">Wind from</span>
+          <div class="stepper-row">
+            <button type="button" class="step" id="clock-down" aria-label="Wind direction counter-clockwise">−</button>
+            <output id="clock-value" aria-labelledby="clock-label" aria-live="polite"></output>
+            <button type="button" class="step" id="clock-up" aria-label="Wind direction clockwise">+</button>
+            <svg id="clock-svg" class="clock" viewBox="-22 -22 44 44" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="holds" aria-live="polite">
+        <div class="hold-value">
+          <span class="hold-kind">Elevation</span>
+          <span class="big" id="elev-big">—</span>
+          <span class="hold-sub" id="elev-sub"></span>
+        </div>
+        <div class="hold-value">
+          <span class="hold-kind">Wind</span>
+          <span class="big" id="wind-big">—</span>
+          <span class="hold-sub" id="wind-sub"></span>
+        </div>
+      </div>
+
+      <div class="hold-body">
+        <svg id="reticle" class="reticle" viewBox="-110 -110 220 220" role="img"
+             aria-label="Reticle showing the hold point"></svg>
+        <dl class="stats" id="hold-stats"></dl>
+      </div>
+      <p class="safety">Results are estimates. Confirm with live fire before relying on them.</p>
+    </section>
+
+    <div class="side">
+    <!-- ============ GUN ============ -->
+    <details class="card panel" id="gun-panel">
+      <summary><h2>Gun</h2><span class="summary-hint" id="gun-hint"></span></summary>
+      <div class="panel-body">
+        <div class="row-actions">
+          <label class="field grow">
+            <span class="field-label">Saved gun</span>
+            <select id="rifle-select"></select>
+          </label>
+        </div>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="rifle-new">New gun</button>
+          <button type="button" class="btn" id="rifle-dup">Duplicate</button>
+          <button type="button" class="btn danger" id="rifle-del">Delete</button>
+        </div>
+
+        <div class="grid section-gap">
+          <label class="field wide"><span class="field-label">Name</span>
+            <input type="text" data-bind="rifle.name" data-kind="text" autocomplete="off"></label>
+          <label class="field"><span class="field-label">Platform</span>
+            <select id="platform-select" data-bind="rifle.platform" data-kind="text"></select></label>
+          <label class="field"><span class="field-label">Caliber</span>
+            <select id="caliber-select" data-bind="rifle.caliber" data-kind="text"></select></label>
+          <label class="field"><span class="field-label">Barrel length <span class="unit" data-unit="barrel"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.barrelM" data-kind="barrel" min="0"></label>
+          <label class="field"><span class="field-label">Twist 1 : <span class="unit" data-unit="twist"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.twistM" data-kind="twist" min="0"></label>
+          <label class="field"><span class="field-label">Twist direction</span>
+            <select data-bind="rifle.twistDir" data-kind="text">
+              <option value="right">Right hand</option>
+              <option value="left">Left hand</option>
+            </select></label>
+          <label class="field"><span class="field-label">Sight height <span class="unit" data-unit="sight"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.sightHeightM" data-kind="sight" min="0"></label>
+          <label class="field"><span class="field-label">Zero range <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.zeroRangeM" data-kind="range" min="1"></label>
+          <label class="field"><span class="field-label">Turret click</span>
+            <input type="number" inputmode="decimal" data-bind="rifle.clickValue" data-kind="number" min="0" step="0.01"></label>
+          <label class="field"><span class="field-label">Turret unit</span>
+            <select data-bind="rifle.clickUnit" data-kind="text">
+              <option value="mil">MIL</option>
+              <option value="moa">MOA</option>
+            </select></label>
+        </div>
+      </div>
+    </details>
+
+    <!-- ============ LOAD ============ -->
+    <details class="card panel" id="load-panel">
+      <summary><h2>Load</h2><span class="summary-hint" id="load-hint"></span></summary>
+      <div class="panel-body">
+        <label class="field"><span class="field-label">Ammunition</span>
+          <select id="load-select"></select></label>
+        <p class="note" id="load-info"></p>
+
+        <div class="grid" id="custom-load-fields" hidden>
+          <label class="field wide"><span class="field-label">Load name</span>
+            <input type="text" data-bind="load.name" data-kind="text" autocomplete="off"></label>
+          <label class="field"><span class="field-label">Bullet weight <span class="unit" data-unit="weight"></span></span>
+            <input type="number" inputmode="decimal" data-bind="load.weightKg" data-kind="weight" min="0"></label>
+          <label class="field"><span class="field-label">Drag model</span>
+            <select data-bind="load.model" data-kind="text">
+              <option value="G7">G7</option>
+              <option value="G1">G1</option>
+            </select></label>
+          <label class="field"><span class="field-label">BC (lb/in²)</span>
+            <input type="number" inputmode="decimal" data-bind="load.bc" data-kind="number" min="0" step="0.001"></label>
+          <label class="field"><span class="field-label">Reference MV <span class="unit" data-unit="velocity"></span></span>
+            <input type="number" inputmode="decimal" data-bind="load.mvMs" data-kind="velocity" min="0"></label>
+          <label class="field"><span class="field-label">Measured in barrel <span class="unit" data-unit="barrel"></span></span>
+            <input type="number" inputmode="decimal" data-bind="load.refBarrelM" data-kind="barrel" min="0"></label>
+          <label class="field"><span class="field-label">Bullet diameter <span class="unit" data-unit="bulletLength"></span></span>
+            <input type="number" inputmode="decimal" data-bind="load.diameterM" data-kind="bulletLength" min="0" step="0.001"></label>
+          <label class="field"><span class="field-label">Bullet length <span class="unit" data-unit="bulletLength"></span></span>
+            <input type="number" inputmode="decimal" data-bind="load.lengthM" data-kind="bulletLength" min="0" step="0.001"></label>
+        </div>
+
+        <div class="mv-box">
+          <label class="field"><span class="field-label">Muzzle velocity from this rifle <span class="unit" data-unit="velocity"></span></span>
+            <input type="number" inputmode="decimal" id="mv-input" min="0" placeholder="Estimate"></label>
+          <p class="note" id="mv-status"></p>
+          <button type="button" class="btn" id="mv-reset" hidden>Use estimate</button>
+          <h3>Estimated MV by barrel length</h3>
+          <div class="table-wrap">
+            <table class="dope mv-table" id="mv-table"></table>
+          </div>
+          <p class="note">Estimate from a gas-expansion model, typically within about 5%. Revolver gaps, suppressors and gas ports change it. Chrono to be sure.</p>
+        </div>
+
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="load-new">New custom load</button>
+          <button type="button" class="btn danger" id="load-del" hidden>Delete custom load</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- ============ ENVIRONMENT ============ -->
+    <details class="card panel" id="env-panel">
+      <summary><h2>Environment</h2><span class="summary-hint" id="env-hint"></span></summary>
+      <div class="panel-body">
+        <div class="grid">
+          <label class="field"><span class="field-label">Temperature <span class="unit" data-unit="temp"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.env.tempC" data-kind="temp"></label>
+          <label class="field"><span class="field-label">Humidity %</span>
+            <input type="number" inputmode="decimal" data-bind="state.env.humidity" data-kind="percent" min="0" max="100"></label>
+          <label class="field"><span class="field-label">Pressure from</span>
+            <select data-bind="state.env.pressureMode" data-kind="text">
+              <option value="altitude">Altitude</option>
+              <option value="station">Station pressure</option>
+            </select></label>
+          <label class="field" id="alt-field"><span class="field-label">Altitude <span class="unit" data-unit="altitude"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.env.altitudeM" data-kind="altitude"></label>
+          <label class="field" id="pressure-field"><span class="field-label">Station pressure <span class="unit" data-unit="pressure"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.env.pressurePa" data-kind="pressure" step="0.01"></label>
+          <label class="field"><span class="field-label">Shot angle ° (+ up, − down)</span>
+            <input type="number" inputmode="decimal" data-bind="state.env.angleDeg" data-kind="number" min="-89" max="89"></label>
+          <label class="check"><input type="checkbox" data-bind="state.spinEnabled" data-kind="bool">
+            <span>Include spin drift</span></label>
+        </div>
+        <dl class="readouts" id="readouts"></dl>
+      </div>
+    </details>
+
+    <!-- ============ DOPE TABLE ============ -->
+    <details class="card panel" id="dope-panel">
+      <summary><h2>DOPE table</h2></summary>
+      <div class="panel-body">
+        <div class="grid">
+          <label class="field"><span class="field-label">Interval <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.dope.intervalM" data-kind="range" min="1"></label>
+          <label class="field"><span class="field-label">Out to <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.dope.maxM" data-kind="range" min="1"></label>
+        </div>
+        <div class="table-wrap" tabindex="0" aria-label="DOPE table, scrolls sideways">
+          <table class="dope" id="dope-table"></table>
+        </div>
+        <div class="row-actions buttons">
+          <button type="button" class="btn" id="copy-csv">Copy as CSV</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- ============ GRAPHS ============ -->
+    <details class="card panel" id="chart-panel">
+      <summary><h2>Graphs</h2></summary>
+      <div class="panel-body">
+        <div class="seg wide-seg" role="group" aria-label="Graph" id="chart-tabs">
+          <button type="button" data-chart="path">Path</button>
+          <button type="button" data-chart="elev">Elevation</button>
+          <button type="button" data-chart="drift">Drift</button>
+          <button type="button" data-chart="velocity">Velocity</button>
+          <button type="button" data-chart="energy">Energy</button>
+        </div>
+        <p class="chart-readout" id="chart-readout" aria-live="polite">Hover or tap the graph for values.</p>
+        <svg id="chart" class="chart" viewBox="0 0 640 320" role="img" aria-label="Trajectory graph"></svg>
+        <div class="grid">
+          <label class="field"><span class="field-label">Interval <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.chart.intervalM" data-kind="range" min="1"></label>
+          <label class="field"><span class="field-label">Out to <span class="unit" data-unit="range"></span></span>
+            <input type="number" inputmode="decimal" data-bind="state.chart.maxM" data-kind="range" min="1"></label>
+        </div>
+      </div>
+    </details>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p>Results are estimates and must be confirmed with live fire. Point-mass model, G1/G7 drag. Works offline once loaded.</p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/units.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="js/library.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

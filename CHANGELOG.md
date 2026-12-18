@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to the Ballistic Calculator. Versions follow [Semantic Versioning](https://semver.org/). The service worker cache name (`sw.js`) is bumped with every release so installed copies update.
+
+## [0.2.1] - 2026-12-18
+
+### Changed
+- Split the "Rifle & load" panel into separate **Gun** and **Load** panels.
+- Each closed panel header shows a one-line summary: caliber and barrel for Gun, load name and MV for Load.
+- Labels say "gun" instead of "rifle", since pistols are now supported.
+- **Edit MV** on the hold card opens the Load panel. **New gun** and **New custom load** open their panel before focusing the name field.
+
+## [0.2.0] - 2026-12-18
+
+### Added
+- Library expanded to 30 calibers and 95 factory loads, grouped by type (Ball/FMJ, Match, Hunting, Defensive, Varmint, Subsonic).
+  - New calibers: .22 WMR, 5.7x28, .380 ACP, 9mm, .38 Special, .357 Mag, .40 S&W, 10mm, .45 ACP, .44 Mag, 7.62x39, .30-30.
+  - Standard military and ball loads: M193, M855, M855A1, Mk 262, M80, M118LR, M2 Ball, M882, plus +P loads.
+- Pressure class and maximum average pressure (SAAMI, CIP or NATO) shown for each load.
+- Muzzle velocity box, filled in automatically from your barrel length. Typing a chrono value overrides it (saved per gun and load). **Use estimate** goes back to the estimate.
+- "Estimated MV by barrel length" reference table, where tapping **use** sets your barrel length.
+- MV and an **Edit MV** button on the hold card.
+- Platforms: pistol-caliber carbine, pistol (red dot), revolver.
+- Tests for the barrel-length model and the library data.
+
+### Changed
+- Barrel-length MV estimate now uses a gas-expansion model based on each caliber's case capacity, replacing the fixed fps-per-inch rule. The new model handles short barrels and pistol cartridges in carbines properly.
+- Changing caliber sets that caliber's standard twist rate.
+
+### Fixed
+- Large empty gaps between panels on wide screens. Panels now stack in their own column.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+- First working build: an offline PWA (manifest, service worker, icons).
+- Point-mass solver with G1/G7 drag (RK4, 0.5 ms step), humid-air density, shot angle, clock-direction wind, and Litz spin drift with Miller stability.
+- Quick hold card: elevation and wind in MIL/MOA, turret clicks, and a reticle showing the hold point.
+- DOPE table at any interval, which can be copied as CSV.
+- Graphs (path, elevation, drift, velocity, energy) with a tap/hover readout.
+- Saved rifles and custom loads in localStorage.
+- Readouts: air density, speed of sound, station pressure, Miller stability, transonic and subsonic distance.
+- Imperial/metric, MIL/MOA, and auto/dark/light theme in flat dark earth.
+- Solver tests (`node tests/solver.test.js`).
+
+### Known limitations
+- Built-in load data is not yet verified against manufacturer sheets.
+- Not modelled: Coriolis, aerodynamic jump, custom drag curves, separate zero atmosphere.

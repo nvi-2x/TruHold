@@ -1,0 +1,31 @@
+# Ballistic Calculator
+
+An offline point-mass ballistic calculator for phone and desktop, built as a Progressive Web App (PWA). Plain HTML, CSS and JavaScript: no build step and no dependencies.
+
+**Results are estimates. Always confirm with live fire.**
+
+## Features
+
+- G1 / G7 point-mass solver (RK4), with humid-air density, shot angle, wind by clock direction and spin drift (Litz).
+- Quick hold card: elevation and wind in MIL or MOA, turret clicks, and a reticle showing the hold point.
+- DOPE table at any interval, which can be copied as CSV.
+- Graphs of path, elevation, drift, velocity and energy, with a tap/hover readout.
+- Saved rifles: platform, barrel length, twist, sight height, zero and turret.
+- Built-in factory loads for common calibers, with the MV adjusted for your barrel length. You can also add custom loads, and a chronographed MV overrides the estimate.
+- Imperial/metric, MIL/MOA, and light/dark themes. Works offline once loaded.
+
+Current version: **0.2.1**. See [CHANGELOG.md](CHANGELOG.md).
+
+## Run it locally
+
+Open the folder in VS Code, right-click `index.html`, and choose **Open with Live Server**. Any static server works, e.g. `python -m http.server`.
+
+## Tests
+
+```
+node tests/solver.test.js
+```
+
+## Install on a phone
+
+Open the GitHub Pages URL, then choose **Add to Home Screen** (iOS Safari) or **Install app** (Android Chrome). The app then works without signal.
