@@ -108,13 +108,38 @@
     return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z > 0 ? z : 1));
   }
 
-  /** The zoom that keeps a hold (true angles in `unit`) comfortably in view. */
-  function fitZoom(elev, wind, unit) {
-    const need = Math.max(Math.abs(elev), Math.abs(wind)) * 1.3;
+  /**
+   * The zoom that keeps a hold (true angles in `unit`) comfortably in view.
+   * minExtent (optional, `unit`): show at least this much from centre to edge,
+   * e.g. so a whole target fits.
+   */
+  function fitZoom(elev, wind, unit, minExtent) {
+    const need = Math.max(Math.max(Math.abs(elev), Math.abs(wind)) * 1.3, minExtent || 0);
     const base = unit === 'mil' ? ZOOM_1X_MIL : ZOOM_1X_MIL * MOA_PER_MIL;
     if (!(need > 0)) return 4;
     // Same answer for FFP and SFP: the hold reaches the edge when zoom = base / need.
     return clampZoom(Math.floor(base / need * 2) / 2);
+  }
+
+  // USPSA / IPSC metric target, in cm. x right, y down from the top of the
+  // body. Overall 45 × 75 cm (≈ 18" × 30" with the head); A zone 15 × 28 cm
+  // (≈ 5.9" × 11"). Zone outlines follow the standard metric target; the
+  // exact chamfers are approximate. The aim point is the centre of the body
+  // A zone ("centre mass").
+  const USPSA = {
+    widthCm: 45,
+    aim: [0, 24],
+    head: [[-7.5, -15], [7.5, -15], [7.5, 0], [-7.5, 0]],
+    body: [[-13.5, 0], [13.5, 0], [22.5, 9], [22.5, 49], [13.5, 58], [-13.5, 58], [-22.5, 49], [-22.5, 9]],
+    c: [[-9, 5], [9, 5], [15, 11], [15, 47], [9, 53], [-9, 53], [-15, 47], [-15, 11]],
+    a: [[-7.5, 10], [7.5, 10], [7.5, 38], [-7.5, 38]],
+    headA: [[-5, -11], [5, -11], [5, -4], [-5, -4]]
+  };
+
+  /** Angle subtended by `cm` at `rangeM`, in `unit` ('mil' | 'moa'). */
+  function angleOf(cm, rangeM, unit) {
+    const rad = (cm / 100) / rangeM;
+    return unit === 'mil' ? rad * 1000 : rad * 10800 / Math.PI;
   }
 
   function find(id) {
@@ -147,7 +172,9 @@
    * Draw a reticle with the hold point.
    * @param {object} def  an entry of RETICLES
    * @param {object} o    { unit: 'mil'|'moa', elev, wind (true holds in `unit`,
-   *                        elev + = up, wind + = dial right), zoom, calMag (SFP) }
+   *                        elev + = up, wind + = dial right), zoom, calMag (SFP),
+   *                        targetRangeM: draw a USPSA target at this range with
+   *                        its centre mass on the hold point (omit for none) }
    * @returns {{svg, factor, zoom, cal, offView, reading: {x, y}}}
    *   factor: reticle units per true unit (≠ 1 only for SFP off calibrated power)
    *   reading: where the hold sits on the reticle, in reticle units
@@ -182,6 +209,26 @@
     out.push('<defs><clipPath id="ret-clip"><circle r="100"/></clipPath></defs>');
     out.push(circle(0, 0, 100, 'ret-ring'));
     out.push('<g clip-path="url(#ret-clip)">');
+
+    // USPSA target behind the reticle. The shooter puts the hold point on
+    // centre mass, so the A-zone centre sits on the hold point. Its size is
+    // its true angular size at the target range (scaled like the hold for SFP).
+    let targetWidth = null;
+    let targetHalfPx = 0;
+    if (o.targetRangeM > 0) {
+      const s = angleOf(1, o.targetRangeM, unit) * factor * k; // px per cm
+      const ox = -(o.wind || 0) * factor * k - USPSA.aim[0] * s;
+      const oy = (o.elev || 0) * factor * k - USPSA.aim[1] * s;
+      const poly = function (pts, cls) {
+        return '<path class="' + cls + '" d="' + pts.map(function (p, i) {
+          return (i ? 'L' : 'M') + fmt(ox + p[0] * s) + ' ' + fmt(oy + p[1] * s);
+        }).join(' ') + ' Z"/>';
+      };
+      out.push('<g class="ret-target">', poly(USPSA.head, 'ret-target-fill'), poly(USPSA.body, 'ret-target-fill'),
+        poly(USPSA.c, 'ret-target-zone'), poly(USPSA.a, 'ret-target-zone'), poly(USPSA.headA, 'ret-target-zone'), '</g>');
+      targetWidth = angleOf(USPSA.widthCm, o.targetRangeM, unit) * factor;
+      targetHalfPx = 37.5 * s; // half the target's 75 cm height
+    }
 
     // Ticks along both axes with labels; `cls` picks faint (red dot) or ink.
     function axisTicks(cls, longLen, shortLen, upperVertical, limit) {
@@ -266,7 +313,10 @@
     const offView = dist > 94;
     out.push(line(0, py, px, py, 'ret-guide'), line(px, 0, px, py, 'ret-guide'));
     if (!offView) {
-      out.push(circle(px, py, 7, 'ret-hold-ring'), circle(px, py, 3.2, 'ret-hold'));
+      // With a target, keep the dot small so the target shows; if the target
+      // is smaller than the usual ring, ring the whole target instead.
+      const ringR = targetHalfPx > 0 && targetHalfPx < 20 ? targetHalfPx + 4 : 7;
+      out.push(circle(px, py, ringR, 'ret-hold-ring'), circle(px, py, targetHalfPx > 0 ? 1.6 : 3.2, 'ret-hold'));
     }
     out.push('</g>');
     if (offView) {
@@ -285,12 +335,13 @@
     if (def.window) out.push(text(-96, -98, def.window, 'ret-unit'));
 
     return { svg: out.join(''), factor: factor, zoom: zoom, cal: cal, offView: offView,
-      reading: { x: hx, y: hy } };
+      reading: { x: hx, y: hy }, targetWidth: targetWidth };
   }
 
   const Reticles = {
     GROUPS: GROUPS, RETICLES: RETICLES, DEFAULT_FOR_PLATFORM: DEFAULT_FOR_PLATFORM,
     ZOOM_MIN: ZOOM_MIN, ZOOM_MAX: ZOOM_MAX,
+    USPSA: USPSA, angleOf: angleOf,
     find: find, render: render, fitZoom: fitZoom, clampZoom: clampZoom, fromMoa: fromMoa
   };
 

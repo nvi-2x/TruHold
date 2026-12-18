@@ -94,6 +94,7 @@
       altitudeM: 0, pressurePa: 101325, angleDeg: 0
     },
     spinEnabled: true,
+    showTarget: false,     // draw a USPSA target on the reticle
     dope: { intervalM: 100 * YD, maxM: 1000 * YD },
     chart: { intervalM: 25 * YD, maxM: 1000 * YD, kind: 'path' },
     panels: {}
@@ -113,35 +114,52 @@
     return opticFor(Reticles.DEFAULT_FOR_PLATFORM[platformId] || 'lr-ffp-hash');
   }
 
+  /**
+   * A new rifle. Only caliber and platform are needed; anything else left out
+   * gets the caliber's / platform's defaults (inches and yards in `opts`).
+   */
   function makeRifle(opts) {
     const cal = findCaliber(opts.caliber);
     const plat = findPlatform(opts.platform);
     const first = Library.LOADS.find(function (l) { return l.caliber === cal.id; });
+    const optic = opts.optic ? opticFor(opts.optic) : defaultOptic(plat.id);
+    if (opts.mag) optic.mag = opts.mag;
     return {
       id: uid('rifle-'),
       name: opts.name || 'New rifle',
       platform: plat.id,
       caliber: cal.id,
       barrelM: (opts.barrelIn || 24) * IN,
-      twistM: cal.twist * IN,
+      twistM: (opts.twistIn || cal.twist) * IN,
       twistDir: 'right',
-      sightHeightM: plat.sightHeight * IN,
-      zeroRangeM: 100 * YD,
-      clickValue: 0.1,
-      clickUnit: 'mil',
-      loadId: first ? first.id : null,
+      sightHeightM: (opts.sightHeightIn || plat.sightHeight) * IN,
+      zeroRangeM: (opts.zeroYd || 100) * YD,
+      clickValue: opts.clickValue || 0.1,
+      clickUnit: opts.clickUnit || 'mil',
+      loadId: opts.loadId || (first ? first.id : null),
       chronoMv: {},          // loadId → measured MV (m/s) in this rifle
-      optic: defaultOptic(plat.id)
+      optic: optic
     };
   }
 
-  const state = withDefaults(DEFAULT_STATE, Store.get(KEYS.state, null));
-  let rifles = Store.get(KEYS.rifles, null);
-  if (!Array.isArray(rifles) || rifles.length === 0) {
-    rifles = [makeRifle({ name: '6.5 CM bolt gun (example)', caliber: '65cm', platform: 'bolt', barrelIn: 24 })];
+  /** A new rifle from one of Library.PRESETS. */
+  function rifleFromPreset(p) {
+    const id = Library.loadId(p.caliber, p.load);
+    return makeRifle(Object.assign({}, p, { loadId: findLoad(id) ? id : null }));
   }
+
+  const state = withDefaults(DEFAULT_STATE, Store.get(KEYS.state, null));
   let customLoads = Store.get(KEYS.loads, []);
   if (!Array.isArray(customLoads)) customLoads = [];
+  let rifles = Store.get(KEYS.rifles, null);
+  if (!Array.isArray(rifles) || rifles.length === 0) {
+    // First run (nothing saved in this browser): start with every preset gun,
+    // the standard 16" AR-15 selected. Saved guns live only in this browser's
+    // localStorage, never in the app's files, so they are never published.
+    rifles = Library.PRESETS.map(rifleFromPreset);
+    const start = Library.PRESETS.findIndex(function (p) { return p.id === 'ar15-16-rds'; });
+    state.rifleId = rifles[Math.max(0, start)].id;
+  }
   if (!rifles.some(function (r) { return r.id === state.rifleId; })) state.rifleId = rifles[0].id;
 
   function save() {
@@ -356,6 +374,8 @@
   }
 
   function renderStaticSelects() {
+    fillSelect($('preset-select'), [{ label: 'Choose a preset…', value: '' }].concat(
+      Library.PRESETS.map(function (p) { return { label: p.name, value: p.id }; })), '');
     fillSelect($('platform-select'),
       Library.PLATFORMS.map(function (p) { return { label: p.name, value: p.id }; }), '');
     fillSelect($('caliber-select'),
@@ -663,7 +683,8 @@
     const optic = opticOf(rifle);
     const def = Reticles.find(optic.id);
     const r = Reticles.render(def, {
-      unit: ang(), elev: elev, wind: wind, zoom: optic.mag, calMag: optic.calMag
+      unit: ang(), elev: elev, wind: wind, zoom: optic.mag, calMag: optic.calMag,
+      targetRangeM: state.showTarget ? state.target.rangeM : 0
     });
     $('reticle').innerHTML = r.svg;
     lastHold = { elev: elev, wind: wind };
@@ -677,6 +698,12 @@
         (r.reading.y >= 0 ? 'down' : 'up') + ', ' + Math.abs(r.reading.x).toFixed(d) + ' ' +
         (r.reading.x < 0 ? 'left' : 'right') + ' on the reticle (subtensions ×' +
         (1 / r.factor).toFixed(2) + ' vs ' + r.cal + 'x).');
+    }
+    if (r.targetWidth !== null) {
+      const d = Units.ANGLE[ang()].decimals;
+      caption.push('USPSA target at ' + Units.format('range', state.target.rangeM, sys()) + ' ' + Units.label('range', sys()) +
+        ' (' + (r.targetWidth / r.factor).toFixed(d) + ' ' + Units.ANGLE[ang()].label +
+        ' wide), hold point on the A-zone centre.');
     }
     if (r.offView) caption.push('The hold is outside the view (arrow): zoom out or tap Fit.');
     if (def.note) caption.push(def.note);
@@ -1116,6 +1143,15 @@
       nameInput.focus();
       nameInput.select();
     });
+    $('preset-select').addEventListener('change', function (e) {
+      const p = Library.PRESETS.find(function (x) { return x.id === e.target.value; });
+      e.target.value = '';
+      if (!p) return;
+      const r = rifleFromPreset(p);
+      rifles.push(r);
+      selectRifle(r.id);
+      toast('Added "' + p.name + '". Edit it to match your gun.');
+    });
     $('rifle-dup').addEventListener('click', function () {
       const r = clone(currentRifle());
       r.id = uid('rifle-');
@@ -1234,8 +1270,19 @@
     $('mag-down').addEventListener('click', function () { stepZoom(-1); });
     $('mag-up').addEventListener('click', function () { stepZoom(1); });
     $('mag-fit').addEventListener('click', function () {
-      opticOf(currentRifle()).mag = Reticles.fitZoom(lastHold.elev, lastHold.wind, ang());
-      save(); renderInputs(); schedule();
+      // Finish any calculation still waiting for the next frame, so Fit uses
+      // the hold for the current inputs (e.g. a range typed a moment ago).
+      if (pending) { pending = false; compute(); }
+      const optic = opticOf(currentRifle());
+      // With the target shown, keep all of it in view (hold + ¾ of its height).
+      const minExtent = state.showTarget
+        ? Math.max(Math.abs(lastHold.elev), Math.abs(lastHold.wind)) + Reticles.angleOf(56, state.target.rangeM, ang())
+        : 0;
+      let z = Reticles.fitZoom(lastHold.elev, lastHold.wind, ang(), minExtent);
+      // Red dots: Fit stops at 6x, about the most a magnifier gives.
+      if (Reticles.find(optic.id).style === 'dot') z = Math.min(z, 6);
+      optic.mag = z;
+      save(); renderInputs(); compute();
     });
 
     $('theme-btn').addEventListener('click', function () {

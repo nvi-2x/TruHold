@@ -70,9 +70,14 @@
   // weight gr, length in (bullet), g1/g7 lb/in², mv fps @ refBarrel in.
   // pressure: key into the caliber's pressures (omit for the default).
   // model: the BC the app uses by default (G7 when one is published).
+  /** The id of a built-in load, from its caliber id and name. */
+  function loadId(caliber, name) {
+    return 'lib:' + caliber + ':' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  }
+
   function load(caliber, type, name, weight, length, g1, g7, mv, refBarrel, pressure) {
     return {
-      id: 'lib:' + caliber + ':' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      id: loadId(caliber, name),
       caliber: caliber, type: type, name: name, weight: weight, length: length,
       g1: g1, g7: g7, model: g7 ? 'G7' : 'G1',
       mv: mv, refBarrel: refBarrel, pressure: pressure || null,
@@ -225,6 +230,46 @@
     { id: 'revolver', name: 'Revolver (irons)',       sightHeight: 0.7 }
   ];
 
+  // Preset guns: a starting point the user can edit. Inches / yards here;
+  // the app converts to SI. `load` is the built-in load's name for that caliber.
+  // optic: a reticle id from reticles.js; mag: the zoom it opens at.
+  // clickValue/clickUnit: typical adjustment for that kind of optic.
+  function preset(id, name, o) { return Object.assign({ id: id, name: name }, o); }
+  const PRESETS = [
+    preset('handgun-9mm-rds', 'Handgun · 4.5" 9mm · red dot', {
+      platform: 'pistol', caliber: '9mm', barrelIn: 4.5, twistIn: 10, sightHeightIn: 1.0,
+      zeroYd: 25, load: '124 gr FMJ', optic: 'pistol-dot-3', mag: 1,
+      clickValue: 1, clickUnit: 'moa' }),
+    preset('ar15-16-rds', 'AR-15 · 16" 5.56 · red dot', {
+      platform: 'ar15', caliber: '223', barrelIn: 16, twistIn: 7, sightHeightIn: 2.6,
+      zeroYd: 50, load: '62 gr M855 green tip (5.56)', optic: 'ar-circle-65-26', mag: 1,
+      clickValue: 0.5, clickUnit: 'moa' }),
+    preset('ar10-16-lpvo', 'AR-10 · 16" .308 · LPVO', {
+      platform: 'ar10', caliber: '308', barrelIn: 16, twistIn: 10, sightHeightIn: 2.6,
+      zeroYd: 100, load: '147 gr FMJ M80 (7.62)', optic: 'lpvo-ffp-hash', mag: 6,
+      clickValue: 0.1, clickUnit: 'mil' }),
+    preset('65cm-24-bolt', '6.5 Creedmoor · 24" bolt · long range', {
+      platform: 'bolt', caliber: '65cm', barrelIn: 24, twistIn: 8, sightHeightIn: 1.75,
+      zeroYd: 100, load: '140 gr ELD Match', optic: 'lr-ffp-hash', mag: 15,
+      clickValue: 0.1, clickUnit: 'mil' }),
+    preset('sbr-115-holo', 'AR-15 SBR · 11.5" 5.56 · holographic', {
+      platform: 'ar15', caliber: '223', barrelIn: 11.5, twistIn: 7, sightHeightIn: 2.6,
+      zeroYd: 50, load: '55 gr FMJ M193 (5.56)', optic: 'holo-68', mag: 1,
+      clickValue: 0.5, clickUnit: 'moa' }),
+    preset('300blk-9-sub', '300 BLK · 9" · subsonic', {
+      platform: 'ar15', caliber: '300blk', barrelIn: 9, twistIn: 8, sightHeightIn: 2.6,
+      zeroYd: 50, load: '220 gr OTM subsonic', optic: 'holo-uh1', mag: 1,
+      clickValue: 0.5, clickUnit: 'moa' }),
+    preset('pcc-9mm-16', '9mm PCC · 16" · red dot', {
+      platform: 'pcc', caliber: '9mm', barrelIn: 16, twistIn: 10, sightHeightIn: 2.6,
+      zeroYd: 25, load: '115 gr FMJ', optic: 'ar-dot-2-22', mag: 1,
+      clickValue: 0.5, clickUnit: 'moa' }),
+    preset('3006-22-hunt', '.30-06 · 22" hunting rifle · SFP scope', {
+      platform: 'bolt', caliber: '3006', barrelIn: 22, twistIn: 10, sightHeightIn: 1.6,
+      zeroYd: 100, load: '178 gr ELD-X', optic: 'hunt-duplex', mag: 9,
+      clickValue: 0.25, clickUnit: 'moa' })
+  ];
+
   // Barrel lengths (in) for the "MV by barrel length" reference table.
   const BARREL_TABLE = {
     rimfire: [4, 6, 10, 16, 18, 20, 24],
@@ -234,7 +279,7 @@
 
   const Library = {
     CALIBERS: CALIBERS, LOADS: LOADS, LOAD_TYPES: LOAD_TYPES,
-    PLATFORMS: PLATFORMS, BARREL_TABLE: BARREL_TABLE
+    PLATFORMS: PLATFORMS, BARREL_TABLE: BARREL_TABLE, PRESETS: PRESETS, loadId: loadId
   };
 
   if (typeof module !== 'undefined' && module.exports) {

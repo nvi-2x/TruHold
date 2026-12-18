@@ -399,6 +399,10 @@ h3 {
 .ret-red-line { stroke: var(--red-dot); stroke-width: 1.6; }
 .ret-red-num { fill: var(--red-dot); font-size: 7px; font-weight: 700; font-family: inherit; }
 .ret-ring { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+/* USPSA target: muted cardboard behind the reticle, perforations as thin lines. */
+.ret-target-fill { fill: #b39770; fill-opacity: 0.38; stroke: var(--text); stroke-opacity: 0.5; stroke-width: 0.8; }
+.ret-target-zone { fill: none; stroke: var(--text); stroke-opacity: 0.45; stroke-width: 0.7; stroke-dasharray: 2.5 1.5; }
+.target-toggle { justify-content: center; margin-top: 4px; }
 .ret-line { stroke: var(--text); stroke-width: 0.8; opacity: 0.75; }
 .ret-tick { stroke: var(--text); stroke-width: 0.9; opacity: 0.75; }
 .ret-num { fill: var(--muted); font-size: 7px; font-family: inherit; }

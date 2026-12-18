@@ -8,9 +8,9 @@
  */
 'use strict';
 const assert = require('assert');
-const Ballistics = require('../js/solver.js');
-const Units = require('../js/units.js');
-const Library = require('../js/library.js');
+const Ballistics = require('../app/js/solver.js');
+const Units = require('../app/js/units.js');
+const Library = require('../app/js/library.js');
 
 const IN = 0.0254;
 const YD = 0.9144;
@@ -198,7 +198,7 @@ test('every load has a known caliber and sane numbers', function () {
 });
 
 console.log('reticles');
-const Reticles = require('../js/reticles.js');
+const Reticles = require('../app/js/reticles.js');
 
 test('every reticle draws in MIL and MOA at any zoom with no NaN', function () {
   const ids = new Set();
@@ -250,6 +250,32 @@ test('MOA ↔ MIL conversion for red-dot sizes', function () {
 test('every platform has a default optic that exists', function () {
   Library.PLATFORMS.forEach(function (p) {
     assert.ok(Reticles.find(Reticles.DEFAULT_FOR_PLATFORM[p.id]), p.id);
+  });
+});
+
+test('USPSA target: true angular size, centre mass on the hold point', function () {
+  // 45 cm (the target's width) at 100 m subtends 4.5 mil.
+  near(Reticles.angleOf(45, 100, 'mil'), 4.5, 1e-9, '45 cm @ 100 m');
+  const def = Reticles.find('lr-ffp-hash');
+  const r = Reticles.render(def, { unit: 'mil', elev: 2, wind: 0, zoom: 10, targetRangeM: 300 });
+  near(r.targetWidth, 1.5, 1e-9, '45 cm @ 300 m = 1.5 mil');
+  assert.ok(r.svg.indexOf('ret-target-fill') > 0, 'target drawn');
+  assert.ok(Reticles.render(def, { unit: 'mil', elev: 2, wind: 0, zoom: 10 }).svg.indexOf('ret-target') < 0,
+    'no target unless asked');
+  // SFP off calibrated power: target scales like the hold.
+  const sfp = Reticles.find('hunt-hash');
+  const s = Reticles.render(sfp, { unit: 'mil', elev: 2, wind: 0, zoom: 7.5, calMag: 15, targetRangeM: 300 });
+  near(s.targetWidth, 0.75, 1e-9, 'SFP at half power reads half size');
+});
+
+test('every preset gun uses a caliber, platform, load and optic that exist', function () {
+  assert.ok(Library.PRESETS.length >= 4);
+  Library.PRESETS.forEach(function (p) {
+    assert.ok(Library.CALIBERS.some(function (c) { return c.id === p.caliber; }), p.id + ' caliber');
+    assert.ok(Library.PLATFORMS.some(function (x) { return x.id === p.platform; }), p.id + ' platform');
+    const id = Library.loadId(p.caliber, p.load);
+    assert.ok(Library.LOADS.some(function (l) { return l.id === id; }), p.id + ' load ' + p.load);
+    assert.ok(Reticles.find(p.optic), p.id + ' optic');
   });
 });
 

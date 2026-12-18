@@ -2,6 +2,32 @@
 
 All notable changes to TruHold (formerly "Ballistic Calculator"). Versions follow [Semantic Versioning](https://semver.org/). The service worker cache name (`sw.js`) is bumped with every release so installed copies update.
 
+## [0.3.0] - 2026-12-18
+
+### Added
+- **USPSA target on the reticle** (checkbox under the zoom row). Draws the standard USPSA/IPSC metric target (≈ 18" × 30", A zone ≈ 5.9" × 11") at its true size for the target range, with the A-zone centre on the hold point, so you see the sight picture when holding centre mass. Works with every optic, zoom level and SFP power. The caption gives the target's width in MIL/MOA.
+- **Preset guns** (Gun panel → Add a preset gun), each with platform, caliber, barrel, twist, sight height, zero, load, optic and turret click value:
+  - Handgun · 4.5" 9mm · red dot (124 gr FMJ, 25 yd zero)
+  - AR-15 · 16" 5.56 · red dot (M855, 50 yd zero)
+  - AR-10 · 16" .308 · LPVO (M80, 100 yd zero)
+  - 6.5 Creedmoor · 24" bolt · long range (140 gr ELD Match, 100 yd zero)
+  - AR-15 SBR · 11.5" 5.56 · holographic (M193, 50 yd zero)
+  - 300 BLK · 9" · subsonic (220 gr OTM, 50 yd zero)
+  - 9mm PCC · 16" · red dot (115 gr FMJ, 25 yd zero)
+  - .30-06 · 22" hunting rifle · SFP scope (178 gr ELD-X, 100 yd zero)
+- First run (no saved guns) starts with all presets; existing saved guns are untouched.
+
+- **INSTRUCTIONS.md**: how to install and use TruHold on Windows, Mac, iPhone/iPad and Android.
+
+### Changed
+- **New users start with the 16" AR-15 preset selected** (all presets loaded). Saved guns are only ever stored in the browser's local storage, never in the app's files.
+- **Repository layout:** the app moved into `app/` (page, CSS, JS, icons, manifest, service worker) and the changelog into `docs/`. The top-level `index.html` is a small launcher that opens `app/index.html`, so the GitHub Pages link is unchanged. Saved data is kept (same site, same storage keys).
+- With the target shown, the hold point is a small dot, and a small (far) target gets a ring around it so it isn't hidden.
+- **Fit** keeps the whole target in view when it is shown, and stops at 6x on red dots (a typical magnifier) instead of jumping to 40x when the hold is near zero.
+
+### Fixed
+- **Fit** right after changing the range could use the previous range's hold; it now finishes the pending calculation first.
+
 ## [0.2.3] - 2026-12-18
 
 ### Added
