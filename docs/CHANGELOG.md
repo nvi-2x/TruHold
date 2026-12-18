@@ -2,6 +2,14 @@
 
 All notable changes to TruHold (formerly "Ballistic Calculator"), newest first. Each release bumps the service worker cache name so installed copies update.
 
+## [0.4.3] - 2026-12-18
+
+### Added
+- **Reset to defaults** button at the bottom of the page: after a confirmation, clears everything TruHold saved on this device (guns, custom loads, chrono velocities, settings) and reopens it exactly as on first use. Export your guns first to keep them.
+
+### Changed
+- Changing the optic keeps the zoom you set instead of jumping to that optic's preset power; red dots stop at 6x.
+
 ## [0.4.2] - 2026-12-18
 
 ### Added

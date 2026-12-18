@@ -24,6 +24,8 @@
     loads: 'ballistics.loads.v1'
   };
 
+  let resetting = false; // set by "Reset to defaults": stop saving until the reload
+
   const Store = {
     get: function (key, fallback) {
       try {
@@ -34,6 +36,7 @@
       }
     },
     set: function (key, value) {
+      if (resetting) return;
       try {
         window.localStorage.setItem(key, JSON.stringify(value));
       } catch (e) {
@@ -416,7 +419,13 @@
       renderInputs();
       toast('Sight height and optic set to the platform defaults. Adjust them to your setup.');
     } else if (path === 'rifle.optic.id') {
+      // Keep the zoom the user set (like turning the power ring stays put);
+      // red dots stop at 6x, about the most a magnifier gives.
+      const keepMag = rifle.optic && rifle.optic.mag > 0 ? rifle.optic.mag : null;
       rifle.optic = opticFor(v);
+      if (keepMag) {
+        rifle.optic.mag = Reticles.find(v).style === 'dot' ? Math.min(keepMag, 6) : keepMag;
+      }
       renderInputs();
     } else if (path === 'state.palette') {
       applyTheme();
@@ -1940,6 +1949,20 @@
       if (Reticles.find(optic.id).style === 'dot') z = Math.min(z, 6);
       optic.mag = z;
       save(); renderInputs(); compute();
+    });
+
+    // Reset to defaults: forget everything this browser saved for TruHold and
+    // reload, so the app opens exactly as it does the first time.
+    $('reset-btn').addEventListener('click', function () {
+      const ok = window.confirm('Reset TruHold to how it looks when first opened?\n\n' +
+        'This deletes your saved guns, custom loads, chrono velocities and settings on this device. ' +
+        'Use "Export guns & loads" in the Gun panel first if you want to keep them.');
+      if (!ok) return;
+      resetting = true;
+      try {
+        Object.keys(KEYS).forEach(function (k) { window.localStorage.removeItem(KEYS[k]); });
+      } catch (e) { /* storage unavailable: nothing saved to clear */ }
+      window.location.reload();
     });
 
     $('theme-btn').addEventListener('click', function () {
