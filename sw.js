@@ -11,7 +11,7 @@
  * RELEASE RULE: bump CACHE_NAME on every release. Phones only pick up new
  * files when this file changes.
  */
-const CACHE_NAME = 'ballistics-v0.2.1';
+const CACHE_NAME = 'ballistics-v0.2.2';
 
 const FILES = [
   './',
@@ -20,6 +20,7 @@ const FILES = [
   './js/units.js',
   './js/solver.js',
   './js/library.js',
+  './js/reticles.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon.svg',

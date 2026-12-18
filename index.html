@@ -13,6 +13,17 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="css/styles.css">
+  <script>
+    // Apply the saved colour profile before the page draws (avoids a flash
+    // of the wrong colours). app.js keeps these attributes up to date.
+    try {
+      var saved = JSON.parse(localStorage.getItem('ballistics.state.v1') || '{}');
+      var theme = saved.theme || 'auto';
+      var dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-mode', theme === 'auto' ? (dark ? 'dark' : 'light') : theme);
+      document.documentElement.setAttribute('data-palette', saved.palette || 'tan');
+    } catch (e) { /* storage unavailable: CSS defaults apply */ }
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -26,6 +37,11 @@
         <button type="button" data-angle="mil">MIL</button>
         <button type="button" data-angle="moa">MOA</button>
       </div>
+      <select class="palette" id="palette-select" data-bind="state.palette" data-kind="text" aria-label="Colour profile">
+        <option value="standard">Standard</option>
+        <option value="tan">Tan</option>
+        <option value="olive">Olive</option>
+      </select>
       <button type="button" class="icon-btn" id="theme-btn" aria-label="Theme: auto">◐</button>
     </div>
   </header>
@@ -36,8 +52,8 @@
       <div class="hold-head">
         <h2 id="hold-title" class="visually-hidden">Hold card</h2>
         <label class="field compact grow">
-          <span class="field-label">Rifle</span>
-          <select id="quick-rifle" aria-label="Rifle"></select>
+          <span class="field-label">Gun</span>
+          <select id="quick-rifle" aria-label="Gun"></select>
         </label>
       </div>
       <p class="load-line" id="hold-load"></p>
@@ -93,8 +109,20 @@
       </div>
 
       <div class="hold-body">
-        <svg id="reticle" class="reticle" viewBox="-110 -110 220 220" role="img"
-             aria-label="Reticle showing the hold point"></svg>
+        <div class="reticle-wrap">
+          <svg id="reticle" class="reticle" viewBox="-110 -112 220 226" role="img"
+               aria-label="Reticle showing the hold point"></svg>
+          <div class="stepper-row mag-row" id="mag-row">
+            <span class="field-label" id="zoom-label">Zoom</span>
+            <button type="button" class="step" id="mag-down" aria-label="Zoom out">−</button>
+            <input type="number" inputmode="decimal" id="zoom-input" data-bind="rifle.optic.mag" data-kind="number"
+                   min="1" max="40" step="0.5" aria-labelledby="zoom-label">
+            <span class="unit">x</span>
+            <button type="button" class="step" id="mag-up" aria-label="Zoom in">+</button>
+            <button type="button" class="btn fit-btn" id="mag-fit">Fit</button>
+          </div>
+          <p class="reticle-caption" id="reticle-caption"></p>
+        </div>
         <dl class="stats" id="hold-stats"></dl>
       </div>
       <p class="safety">Results are estimates. Confirm with live fire before relying on them.</p>
@@ -137,6 +165,10 @@
             <input type="number" inputmode="decimal" data-bind="rifle.sightHeightM" data-kind="sight" min="0"></label>
           <label class="field"><span class="field-label">Zero range <span class="unit" data-unit="range"></span></span>
             <input type="number" inputmode="decimal" data-bind="rifle.zeroRangeM" data-kind="range" min="1"></label>
+          <label class="field wide"><span class="field-label">Optic / reticle</span>
+            <select id="optic-select" data-bind="rifle.optic.id" data-kind="text"></select></label>
+          <label class="field" id="sfp-cal-field" hidden><span class="field-label">SFP reticle true at (x)</span>
+            <input type="number" inputmode="decimal" data-bind="rifle.optic.calMag" data-kind="number" min="1" max="40" step="0.5"></label>
           <label class="field"><span class="field-label">Turret click</span>
             <input type="number" inputmode="decimal" data-bind="rifle.clickValue" data-kind="number" min="0" step="0.01"></label>
           <label class="field"><span class="field-label">Turret unit</span>
@@ -237,6 +269,7 @@
         <div class="table-wrap" tabindex="0" aria-label="DOPE table, scrolls sideways">
           <table class="dope" id="dope-table"></table>
         </div>
+        <p class="note sub-note" id="dope-sub-note" hidden></p>
         <div class="row-actions buttons">
           <button type="button" class="btn" id="copy-csv">Copy as CSV</button>
         </div>
@@ -276,6 +309,7 @@
   <script src="js/units.js"></script>
   <script src="js/solver.js"></script>
   <script src="js/library.js"></script>
+  <script src="js/reticles.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -197,4 +197,60 @@ test('every load has a known caliber and sane numbers', function () {
   });
 });
 
+console.log('reticles');
+const Reticles = require('../js/reticles.js');
+
+test('every reticle draws in MIL and MOA at any zoom with no NaN', function () {
+  const ids = new Set();
+  Reticles.RETICLES.forEach(function (def) {
+    assert.ok(!ids.has(def.id), 'duplicate reticle ' + def.id);
+    ids.add(def.id);
+    assert.ok(Reticles.GROUPS.indexOf(def.group) >= 0, def.id + ' group');
+    assert.ok(!/\d+-\d+x/.test(def.name), def.id + ' name has no fixed power range');
+    ['mil', 'moa'].forEach(function (unit) {
+      [1, 2.5, 6, 15, 40].forEach(function (zoom) {
+        [[0, 0], [3, -0.5], [40, 12]].forEach(function (h) {
+          const r = Reticles.render(def, { unit: unit, elev: h[0], wind: h[1], zoom: zoom });
+          assert.ok(r.svg.indexOf('NaN') < 0 && r.svg.indexOf('Infinity') < 0,
+            def.id + ' ' + unit + ' ' + zoom + 'x');
+        });
+      });
+    });
+  });
+});
+
+test('hold point: below centre for drop, left for a dial-right wind correction', function () {
+  const r = Reticles.render(Reticles.find('lr-ffp-hash'), { unit: 'mil', elev: 5, wind: 1, zoom: 4 });
+  assert.ok(r.reading.y === 5 && r.reading.x === -1, 'reading ' + JSON.stringify(r.reading));
+  assert.ok(!r.offView, '5 mil fits at 4x');
+});
+
+test('zoom: FFP is true at any power; SFP reading scales with zoom / calibrated power', function () {
+  const ffp = Reticles.render(Reticles.find('lr-ffp-tree'), { unit: 'moa', elev: 10, wind: 0, zoom: 25 });
+  near(ffp.factor, 1, 1e-9, 'FFP factor');
+  const sfp = Reticles.render(Reticles.find('hunt-duplex'), { unit: 'moa', elev: 10, wind: 0, zoom: 4.5, calMag: 9 });
+  near(sfp.factor, 0.5, 1e-9, 'SFP factor at half power');
+  near(sfp.reading.y, 5, 1e-9, 'SFP reading');
+  const user = Reticles.render(Reticles.find('hunt-duplex'), { unit: 'moa', elev: 10, wind: 0, zoom: 10, calMag: 10 });
+  near(user.factor, 1, 1e-9, 'user-set calibrated power is honoured');
+});
+
+test('zoom past the hold shows the off-view arrow; Fit brings it back', function () {
+  const def = Reticles.find('lpvo-ffp-tree');
+  assert.ok(Reticles.render(def, { unit: 'mil', elev: 8, wind: 1, zoom: 30 }).offView, 'off view at 30x');
+  const z = Reticles.fitZoom(8, 1, 'mil');
+  assert.ok(z >= 1 && !Reticles.render(def, { unit: 'mil', elev: 8, wind: 1, zoom: z }).offView, 'fits at ' + z + 'x');
+});
+
+test('MOA ↔ MIL conversion for red-dot sizes', function () {
+  near(Reticles.fromMoa(65, 'mil'), 18.9, 0.05, '65 MOA ring in mil');
+  near(Reticles.fromMoa(65, 'moa'), 65, 1e-12, 'identity');
+});
+
+test('every platform has a default optic that exists', function () {
+  Library.PLATFORMS.forEach(function (p) {
+    assert.ok(Reticles.find(Reticles.DEFAULT_FOR_PLATFORM[p.id]), p.id);
+  });
+});
+
 console.log('\n' + passed + ' tests passed');

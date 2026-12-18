@@ -84,7 +84,8 @@
   // ---------------------------------------------------------------------------
   const DEFAULT_STATE = {
     units: { system: 'imperial', angle: 'mil' },
-    theme: 'auto',
+    theme: 'auto',         // auto | dark | light
+    palette: 'tan',        // standard | tan | olive
     rifleId: null,
     target: { rangeM: 500 * YD },
     wind: { speedMs: 10 * 0.44704, clock: 3 },
@@ -97,6 +98,20 @@
     chart: { intervalM: 25 * YD, maxM: 1000 * YD, kind: 'path' },
     panels: {}
   };
+
+  /**
+   * Optic settings for a reticle: { id, mag, calMag }.
+   *   mag    = zoom the reticle is viewed at (any power, like the scope's ring)
+   *   calMag = SFP only: the power at which the reticle subtensions are true
+   */
+  function opticFor(id) {
+    const def = Reticles.find(id);
+    return { id: id, mag: def.zoom || 1, calMag: def.cal || null };
+  }
+
+  function defaultOptic(platformId) {
+    return opticFor(Reticles.DEFAULT_FOR_PLATFORM[platformId] || 'lr-ffp-hash');
+  }
 
   function makeRifle(opts) {
     const cal = findCaliber(opts.caliber);
@@ -115,7 +130,8 @@
       clickValue: 0.1,
       clickUnit: 'mil',
       loadId: first ? first.id : null,
-      chronoMv: {}           // loadId → measured MV (m/s) in this rifle
+      chronoMv: {},          // loadId → measured MV (m/s) in this rifle
+      optic: defaultOptic(plat.id)
     };
   }
 
@@ -245,6 +261,7 @@
   }
 
   function renderInputs() {
+    opticOf(currentRifle());
     document.querySelectorAll('[data-bind]').forEach(function (el) {
       const r = resolve(el.dataset.bind);
       if (!r.obj) return;
@@ -301,8 +318,14 @@
       toast('Twist set to the common 1:' + findCaliber(v).twist + '" for this caliber. Adjust it to your barrel.');
     } else if (path === 'rifle.platform') {
       rifle.sightHeightM = findPlatform(v).sightHeight * IN;
+      rifle.optic = defaultOptic(v);
       renderInputs();
-      toast('Sight height set to the platform default. Adjust it to your mount.');
+      toast('Sight height and optic set to the platform defaults. Adjust them to your setup.');
+    } else if (path === 'rifle.optic.id') {
+      rifle.optic = opticFor(v);
+      renderInputs();
+    } else if (path === 'state.palette') {
+      applyTheme();
     } else if (path === 'rifle.name') {
       renderRifleSelects();
     } else if (path === 'load.name') {
@@ -337,6 +360,16 @@
       Library.PLATFORMS.map(function (p) { return { label: p.name, value: p.id }; }), '');
     fillSelect($('caliber-select'),
       Library.CALIBERS.map(function (c) { return { label: c.name, value: c.id }; }), '');
+    // Optics, grouped (pistol red dot, AR red dot, LPVO, ...).
+    const optic = $('optic-select');
+    optic.textContent = '';
+    Reticles.GROUPS.forEach(function (group) {
+      const g = document.createElement('optgroup');
+      g.label = group;
+      Reticles.RETICLES.filter(function (r) { return r.group === group; })
+        .forEach(function (r) { g.appendChild(new Option(r.name, r.id)); });
+      optic.appendChild(g);
+    });
   }
 
   function renderLoadSelect() {
@@ -527,7 +560,7 @@
     };
 
     renderHold(byRange.get(key(target)), spec, rifle);
-    renderTable(pick(dopeRanges), rifle, target);
+    renderTable(pick(dopeRanges), rifle, target, result.subsonicRange);
     renderChart(pick(chartRanges), target);
     renderReadouts(result, spec, rifle);
   }
@@ -607,56 +640,47 @@
       dl.appendChild(div);
     });
 
-    drawReticle(Units.angleFromRad(p.elev, ang()), Units.angleFromRad(p.wind, ang()));
+    drawReticle(Units.angleFromRad(p.elev, ang()), Units.angleFromRad(p.wind, ang()), rifle);
+  }
+
+  /** The gun's optic settings, filled in for guns saved before optics existed. */
+  function opticOf(rifle) {
+    if (!rifle.optic || !Reticles.find(rifle.optic.id)) rifle.optic = defaultOptic(rifle.platform);
+    const def = Reticles.find(rifle.optic.id);
+    if (!(rifle.optic.mag > 0)) rifle.optic.mag = def.zoom || 1;
+    if (def.focal === 'SFP' && !(rifle.optic.calMag > 0)) rifle.optic.calMag = def.cal;
+    return rifle.optic;
   }
 
   /**
-   * Reticle with the hold point drawn where the bullet lands on the reticle:
-   * below centre by the elevation, and opposite the wind correction (the side
-   * the wind pushes the bullet). Put that point on the target.
+   * Draw the gun's reticle with the hold point where the bullet lands on it:
+   * below centre for drop, on the side the wind pushes the bullet. Put that
+   * point on the target. For SFP scopes the point moves with magnification.
    */
-  function drawReticle(elev, wind) {
-    const mil = ang() === 'mil';
-    const need = Math.max(Math.abs(elev), Math.abs(wind)) * 1.2;
-    let extent = Math.max(mil ? 5 : 16, need);
-    let step, labelEvery;
-    if (mil) {
-      step = extent > 12 ? 2 : 1; labelEvery = extent > 12 ? 4 : 2;
-    } else {
-      step = extent > 40 ? 5 : 2; labelEvery = extent > 40 ? 20 : 10;
-    }
-    extent = Math.ceil(extent / step) * step;
-    const k = 100 / extent;   // SVG units per angle unit
-    const hx = -wind * k;
-    const hy = elev * k;
+  let lastHold = { elev: 0, wind: 0 }; // for the Fit button
 
-    const parts = [];
-    parts.push('<defs><clipPath id="ret-clip"><circle r="100"/></clipPath></defs>');
-    parts.push('<circle class="ret-ring" r="100"/>');
-    parts.push('<g clip-path="url(#ret-clip)">');
-    parts.push('<line class="ret-line" x1="-100" y1="0" x2="100" y2="0"/>');
-    parts.push('<line class="ret-line" x1="0" y1="-100" x2="0" y2="100"/>');
-    for (let v = step; v <= extent + 1e-9; v += step) {
-      const big = Math.abs(v % labelEvery) < 1e-9;
-      const len = big ? 6 : 3.5;
-      const d = v * k;
-      parts.push('<line class="ret-tick" x1="' + d + '" y1="' + (-len) + '" x2="' + d + '" y2="' + len + '"/>');
-      parts.push('<line class="ret-tick" x1="' + (-d) + '" y1="' + (-len) + '" x2="' + (-d) + '" y2="' + len + '"/>');
-      parts.push('<line class="ret-tick" x1="' + (-len) + '" y1="' + d + '" x2="' + len + '" y2="' + d + '"/>');
-      parts.push('<line class="ret-tick" x1="' + (-len) + '" y1="' + (-d) + '" x2="' + len + '" y2="' + (-d) + '"/>');
-      if (big && d < 94) {
-        parts.push('<text class="ret-num" x="' + (len + 2) + '" y="' + (d + 3) + '">' + v + '</text>');
-        parts.push('<text class="ret-num" x="' + d + '" y="' + (-len - 3) + '" text-anchor="middle">' + v + '</text>');
-      }
+  function drawReticle(elev, wind, rifle) {
+    const optic = opticOf(rifle);
+    const def = Reticles.find(optic.id);
+    const r = Reticles.render(def, {
+      unit: ang(), elev: elev, wind: wind, zoom: optic.mag, calMag: optic.calMag
+    });
+    $('reticle').innerHTML = r.svg;
+    lastHold = { elev: elev, wind: wind };
+
+    const sfp = def.focal === 'SFP';
+    $('sfp-cal-field').hidden = !sfp;
+    const caption = [def.name + '.'];
+    if (sfp && Math.abs(r.factor - 1) > 1e-6) {
+      const d = Units.ANGLE[ang()].decimals;
+      caption.push('SFP at ' + r.zoom + 'x: hold ' + Math.abs(r.reading.y).toFixed(d) + ' ' +
+        (r.reading.y >= 0 ? 'down' : 'up') + ', ' + Math.abs(r.reading.x).toFixed(d) + ' ' +
+        (r.reading.x < 0 ? 'left' : 'right') + ' on the reticle (subtensions ×' +
+        (1 / r.factor).toFixed(2) + ' vs ' + r.cal + 'x).');
     }
-    // Guide lines from centre to the hold point, then the point itself.
-    parts.push('<line class="ret-guide" x1="0" y1="' + hy + '" x2="' + hx + '" y2="' + hy + '"/>');
-    parts.push('<line class="ret-guide" x1="' + hx + '" y1="0" x2="' + hx + '" y2="' + hy + '"/>');
-    parts.push('<circle class="ret-hold-ring" cx="' + hx + '" cy="' + hy + '" r="7"/>');
-    parts.push('<circle class="ret-hold" cx="' + hx + '" cy="' + hy + '" r="3.2"/>');
-    parts.push('</g>');
-    parts.push('<text class="ret-unit" x="96" y="104" text-anchor="end">' + Units.ANGLE[ang()].label + '</text>');
-    $('reticle').innerHTML = parts.join('');
+    if (r.offView) caption.push('The hold is outside the view (arrow): zoom out or tap Fit.');
+    if (def.note) caption.push(def.note);
+    $('reticle-caption').textContent = caption.join(' ');
   }
 
   function drawClock() {
@@ -727,7 +751,9 @@
 
   let lastTable = { header: [], rows: [] };
 
-  function renderTable(points, rifle, target) {
+  const VELOCITY_COL = 7; // column index of velocity in tableRows()
+
+  function renderTable(points, rifle, target, subsonicRange) {
     const header = tableHeader();
     const rows = tableRows(points, rifle);
     lastTable = { header: header, rows: rows };
@@ -740,18 +766,45 @@
       if (dd < best) { best = dd; closest = i; }
     });
 
+    // The first row where the bullet has dropped below Mach 1.0 (left supersonic).
+    const subRow = points.findIndex(function (p) { return p.range > 0 && p.mach < 1; });
+
     const html = ['<thead><tr>'];
     header.forEach(function (h) { html.push('<th scope="col">' + h + '</th>'); });
     html.push('</tr></thead><tbody>');
     rows.forEach(function (r, i) {
       html.push('<tr' + (i === closest ? ' class="is-target"' : '') + '>');
       r.forEach(function (cell, j) {
-        html.push(j === 0 ? '<th scope="row">' + cell + '</th>' : '<td>' + cell + '</td>');
+        if (j === 0) {
+          // The Range column stays pinned while scrolling, so mark it here too.
+          html.push(i === subRow
+            ? '<th scope="row" class="is-subsonic" title="Subsonic from here">' + cell + '</th>'
+            : '<th scope="row">' + cell + '</th>');
+        }
+        else if (i === subRow && j === VELOCITY_COL) {
+          html.push('<td class="is-subsonic" title="Subsonic from here (below Mach 1.0)">' + cell +
+            '<span class="sub-tag">SUBSONIC</span></td>');
+        } else html.push('<td>' + cell + '</td>');
       });
       html.push('</tr>');
     });
     html.push('</tbody>');
     $('dope-table').innerHTML = html.join('');
+
+    // Note under the table: the exact distance (it usually falls between rows).
+    const s = sys();
+    const note = $('dope-sub-note');
+    if (subRow >= 0 && isFinite(subsonicRange)) {
+      note.hidden = false;
+      note.textContent = 'Highlighted: goes subsonic (Mach 1.0) at ' +
+        Units.format('range', subsonicRange, s) + ' ' + Units.label('range', s) +
+        '. Expect less predictable drop and wind past this point.';
+    } else if (points.length && points[0].mach < 1) {
+      note.hidden = false;
+      note.textContent = 'Subsonic from the muzzle.';
+    } else {
+      note.hidden = true;
+    }
   }
 
   function csvText() {
@@ -959,10 +1012,26 @@
   // Theme, toast, panels
   // ---------------------------------------------------------------------------
   const THEMES = ['auto', 'dark', 'light'];
+  const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  /**
+   * Colours come from two attributes on <html>:
+   *   data-palette = standard | tan | olive   (the colour profile)
+   *   data-mode    = light | dark             ("auto" follows the phone/PC setting)
+   * The CSS has one block of colour variables per palette × mode.
+   */
   function applyTheme() {
     const t = state.theme;
-    if (t === 'auto') document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', t);
+    const mode = t === 'auto' ? (darkQuery && darkQuery.matches ? 'dark' : 'light') : t;
+    const html = document.documentElement;
+    html.setAttribute('data-mode', mode);
+    html.setAttribute('data-palette', state.palette || 'tan');
+    // Match the phone's status bar to the page background.
+    const bg = getComputedStyle(html).getPropertyValue('--bg').trim();
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+      m.removeAttribute('media');
+      if (bg) m.setAttribute('content', bg);
+    });
     const btn = $('theme-btn');
     btn.textContent = t === 'dark' ? '☾' : t === 'light' ? '☀' : '◐';
     btn.setAttribute('aria-label', 'Theme: ' + t + ' (tap to change)');
@@ -1148,6 +1217,25 @@
     chart.addEventListener('pointerleave', function () {
       const ch = $('crosshair');
       if (ch) ch.setAttribute('hidden', '');
+    });
+
+    if (darkQuery && darkQuery.addEventListener) {
+      darkQuery.addEventListener('change', function () { if (state.theme === 'auto') applyTheme(); });
+    }
+
+    // Zoom: whole steps (1x, 2x, ...), any value can also be typed.
+    function stepZoom(dir) {
+      const optic = opticOf(currentRifle());
+      const cur = optic.mag || 1;
+      const next = dir > 0 ? Math.floor(cur + 1e-9) + 1 : Math.ceil(cur - 1e-9) - 1;
+      optic.mag = Reticles.clampZoom(next);
+      save(); renderInputs(); schedule();
+    }
+    $('mag-down').addEventListener('click', function () { stepZoom(-1); });
+    $('mag-up').addEventListener('click', function () { stepZoom(1); });
+    $('mag-fit').addEventListener('click', function () {
+      opticOf(currentRifle()).mag = Reticles.fitZoom(lastHold.elev, lastHold.wind, ang());
+      save(); renderInputs(); schedule();
     });
 
     $('theme-btn').addEventListener('click', function () {
