@@ -2,6 +2,19 @@
 
 All notable changes to TruHold (formerly "Ballistic Calculator"), newest first. Each release bumps the service worker cache name so installed copies update.
 
+## [0.4.2] - 2026-12-18
+
+### Added
+- **Rail / mount angle** (flat, 20, 30, 40 MOA or custom) and **scope elevation travel** in the Gun panel. TruHold works out how much dial is left after zeroing, shows "dial left" under the elevation, warns when a target needs more than the scope can dial ("dial the max, hold the rest"), and outlines those elevations in the DOPE table. A rail never changes your holds; the zero absorbs it.
+
+### Changed
+- New users start with the **Standard** colour profile (was Tan); the install splash and phone status bar match it. Anyone who already picked a profile keeps it.
+- First-open defaults suit everyday shooters: MOA (matches the default red dot), no wind until you set it, 0 % humidity (same standard atmosphere as ammo box data: 59 °F, sea level), DOPE table every 50 yd to 600 yd and graphs to 600 yd, handgun preset zeroed at 20 yd. Existing settings are kept.
+- Solver checked against an independent solver (py-ballisticcalc): drag tables identical; drop, elevation, velocity, time of flight and wind drift agree within 0.003 mil to 1500 yd for six loads, and within 0.06 mil on steep up/downhill shots. These cases are now in the tests.
+
+### Fixed
+- Hit probability: muzzle-velocity spread re-zeroed the rifle for every shot, which understated vertical spread (about 2–4 % at 1000 yd). The zero now stays fixed, matching a Monte Carlo check.
+
 ## [0.4.1] - 2026-12-18
 
 ### Added

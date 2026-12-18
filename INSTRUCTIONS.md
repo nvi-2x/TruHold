@@ -62,6 +62,7 @@ Use the buttons at the top for **Imperial / Metric**, **MIL / MOA**, colour prof
 |---|---|
 | DOPE table, graphs | **DOPE table**, **Graphs** |
 | USPSA target, range at each hash mark | Checkboxes under the reticle |
+| 20/30/40 MOA rail, how much elevation your scope can still dial | **Gun** (rail / mount angle, scope elevation travel) |
 | Truing (MV at 400-600 yd, then BC further out) | **Truing** |
 | Moving-target lead, wind zones | **Wind zones & moving target** |
 | Multi-target card, printable range card | **Range card & targets** |

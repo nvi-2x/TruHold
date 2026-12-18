@@ -681,6 +681,7 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
   margin: 10px 0 0; padding: 8px 12px; border-radius: 10px;
   background: var(--hi-soft); color: var(--text); font-weight: 700; font-size: 0.9rem;
 }
+.dope tbody td.is-overtravel { box-shadow: inset 0 0 0 2px var(--hi-b); font-weight: 800; }
 .brackets { margin: 8px 0 0; font-size: 0.82rem; color: var(--muted); }
 .hit-now { font-weight: 700; margin: 10px 0 4px; }
 .zones { width: 100%; border-collapse: collapse; }

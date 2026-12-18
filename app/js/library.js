@@ -238,7 +238,7 @@
   const PRESETS = [
     preset('handgun-9mm-rds', 'Handgun · 4.5" 9mm · red dot', {
       platform: 'pistol', caliber: '9mm', barrelIn: 4.5, twistIn: 10, sightHeightIn: 1.0,
-      zeroYd: 25, load: '124 gr FMJ', optic: 'pistol-dot-3', mag: 1,
+      zeroYd: 20, load: '124 gr FMJ', optic: 'pistol-dot-3', mag: 1,
       clickValue: 1, clickUnit: 'moa' }),
     preset('ar15-16-rds', 'AR-15 · 16" 5.56 · red dot', {
       platform: 'ar15', caliber: '223', barrelIn: 16, twistIn: 7, sightHeightIn: 2.6,

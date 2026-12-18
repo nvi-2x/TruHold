@@ -84,14 +84,14 @@
   // Data: state, rifles, custom loads
   // ---------------------------------------------------------------------------
   const DEFAULT_STATE = {
-    units: { system: 'imperial', angle: 'mil' },
+    units: { system: 'imperial', angle: 'moa' },   // MOA: matches the default red dot
     theme: 'auto',         // auto | dark | light
-    palette: 'tan',        // standard | tan | olive
+    palette: 'standard',   // standard | tan | olive
     rifleId: null,
     target: { rangeM: 100 * YD },
-    wind: { speedMs: 10 * 0.44704, clock: 3 },
+    wind: { speedMs: 0, clock: 3 },                // calm until the user sets the wind
     env: {
-      tempC: 15, humidity: 0.5, pressureMode: 'altitude',
+      tempC: 15, humidity: 0, pressureMode: 'altitude', // ICAO standard, same as ammo box data
       altitudeM: 0, pressurePa: 101325, angleDeg: 0,
       cantDeg: 0,                               // scope cant, + = rotated right
       powderFollowsAir: true, powderTempC: 15,  // powder temperature for MV
@@ -116,8 +116,8 @@
       windSdMs: 2 * MPH, rangeSdM: 5 * YD, bcSdPct: 2, groupMoa: 1 },
     mpbr: { diameterM: 8 * IN },
     ranging: { sizeM: 18 * IN, reading: 0.001 },    // reading in rad
-    dope: { intervalM: 100 * YD, maxM: 1000 * YD },
-    chart: { intervalM: 25 * YD, maxM: 1000 * YD, kind: 'path' },
+    dope: { intervalM: 50 * YD, maxM: 600 * YD },
+    chart: { intervalM: 25 * YD, maxM: 600 * YD, kind: 'path' },
     panels: {}
   };
 
@@ -171,10 +171,13 @@
    *   trueBc:  loadId → BC found by truing (overrides the published BC)
    */
   function upgradeRifle(r) {
-    r.zeroEnv = Object.assign({ enabled: false, tempC: 15, altitudeM: 0, humidity: 0.5 }, r.zeroEnv || {});
+    r.zeroEnv = Object.assign({ enabled: false, tempC: 15, altitudeM: 0, humidity: 0 }, r.zeroEnv || {});
     r.powder = Object.assign({ sensMs: 0, refTempC: 15 }, r.powder || {});
     r.trueBc = r.trueBc && typeof r.trueBc === 'object' ? r.trueBc : {};
     r.chronoMv = r.chronoMv && typeof r.chronoMv === 'object' ? r.chronoMv : {};
+    // Scope mount: rail angle ('0' | '20' | '30' | '40' MOA or 'custom') and the
+    // scope's total elevation travel (rad, 0 = not entered).
+    r.mount = Object.assign({ rail: '0', customRad: 0, travelRad: 0 }, r.mount || {});
     return r;
   }
 
@@ -636,13 +639,81 @@
     };
 
     const tp = byRange.get(key(target));
+    const travel = dialTravel(rifle, result.zeroAngle);
     prepareHoldExtras(input, tp);
     renderHold(tp, spec, rifle);
+    renderTravel(travel, tp, pick(dopeRanges), rifle);
     renderBrackets(input, tp, rifle);
     renderOpenPanels(input, spec, rifle);
-    renderTable(pick(dopeRanges), rifle, target, result.subsonicRange);
+    renderTable(pick(dopeRanges), rifle, target, result.subsonicRange, travel);
     renderChart(pick(chartRanges), target);
     renderReadouts(result, spec, rifle);
+  }
+
+  /** Rail / mount angle (rad): the scope tilted nose-down relative to the bore. */
+  function railRad(rifle) {
+    const m = rifle.mount || {};
+    if (m.rail === 'custom') return Math.max(0, m.customRad || 0);
+    return (parseFloat(m.rail) || 0) * Math.PI / 10800;
+  }
+
+  /**
+   * How far the turret can still dial once zeroed (rad), or null if the
+   * scope's travel isn't entered. Assumes the scope's adjustment is centred
+   * when it sits parallel to the bore (real rings and receivers vary by a
+   * few MOA). The bore must point up `zeroAngle` relative to the line of
+   * sight; a rail already tilts it up by `rail`, so zeroing uses
+   * (rail − zeroAngle) of DOWN adjustment, which adds that much to UP travel.
+   * A rail doesn't change any holds: the zero absorbs it.
+   */
+  function dialTravel(rifle, zeroAngle) {
+    const total = rifle.mount && rifle.mount.travelRad;
+    if (!(total > 0) || !isFinite(zeroAngle)) return null;
+    const half = total / 2;
+    const downAtZero = railRad(rifle) - zeroAngle; // + = dialled down to zero
+    return {
+      up: half + downAtZero,
+      down: half - downAtZero,
+      downAtZero: downAtZero,
+      canZero: Math.abs(downAtZero) <= half
+    };
+  }
+
+  function renderTravel(travel, p, dopePoints, rifle) {
+    const line = $('travel-line');
+    const note = $('travel-note');
+    line.hidden = true;
+    const a = ang();
+    const d = Units.ANGLE[a].decimals;
+    const fmtA = function (rad) { return Units.angleFromRad(rad, a).toFixed(d) + ' ' + Units.ANGLE[a].label; };
+    if (!travel) {
+      note.textContent = railRad(rifle) > 0
+        ? 'A canted rail doesn\'t change your holds (the zero absorbs it). Enter the scope\'s total elevation travel to see how far you can dial.'
+        : 'Enter the scope\'s total elevation travel (spec sheet, 0 = off) to see how far you can dial before holding over.';
+      return;
+    }
+    if (!travel.canZero) {
+      const msg = travel.downAtZero > 0
+        ? 'This rail needs about ' + fmtA(travel.downAtZero) + ' of down adjustment to zero, more than half the scope\'s travel. You may not be able to zero: try a flatter rail.'
+        : 'Zeroing needs about ' + fmtA(-travel.downAtZero) + ' of up adjustment, more than half the scope\'s travel. A canted rail would help.';
+      note.textContent = msg;
+      line.textContent = msg;
+      line.hidden = false;
+      return;
+    }
+    const s = sys();
+    const runsOut = dopePoints.find(function (q) { return q.elev > travel.up; });
+    note.textContent = 'After zeroing: about ' + fmtA(travel.up) + ' up and ' + fmtA(travel.down) + ' down left on the turret' +
+      (runsOut ? '; dialing runs out before ' + Units.format('range', runsOut.range, s) + ' ' + Units.label('range', s) : '') +
+      '. Estimate: rings and receivers vary by a few MOA. Your holds are not affected by the rail.';
+    if (p && p.elev <= travel.up && $('elev-sub').textContent) {
+      $('elev-sub').textContent += ' · ' + fmtA(travel.up - p.elev) + ' dial left';
+    }
+    if (p && p.elev > travel.up) {
+      line.textContent = 'PAST DIAL TRAVEL: dial UP ' + fmtA(travel.up) + ' (' + clickCount(travel.up, rifle) +
+        ' clicks, max), then hold ' + fmtA(p.elev - travel.up) + ' more on the reticle.';
+      line.hidden = false;
+    }
   }
 
   /**
@@ -768,6 +839,7 @@
     const rifle = currentRifle();
     $('zero-env-fields').hidden = !(rifle.zeroEnv && rifle.zeroEnv.enabled);
     $('powder-temp-field').hidden = !!state.env.powderFollowsAir;
+    $('rail-custom-field').hidden = !(rifle.mount && rifle.mount.rail === 'custom');
     const load = currentCustomLoad();
     const curve = !!load && load.model === 'CUSTOM';
     $('drag-curve-field').hidden = !curve;
@@ -1101,7 +1173,9 @@
 
   const VELOCITY_COL = 7; // column index of velocity in tableRows()
 
-  function renderTable(points, rifle, target, subsonicRange) {
+  const ELEV_COL = 2; // column index of elevation in tableRows()
+
+  function renderTable(points, rifle, target, subsonicRange, travel) {
     const header = tableHeader();
     const rows = tableRows(points, rifle);
     lastTable = { header: header, rows: rows };
@@ -1129,6 +1203,9 @@
             ? '<th scope="row" class="is-subsonic" title="Subsonic from here">' + cell + '</th>'
             : '<th scope="row">' + cell + '</th>');
         }
+        else if (j === ELEV_COL && travel && travel.canZero && points[i].elev > travel.up + 1e-9) {
+          html.push('<td class="is-overtravel" title="More than the scope can dial: dial the max, hold the rest">' + cell + '</td>');
+        }
         else if (i === subRow && j === VELOCITY_COL) {
           html.push('<td class="is-subsonic" title="Subsonic from here (below Mach 1.0)">' + cell +
             '<span class="sub-tag">SUBSONIC</span></td>');
@@ -1152,6 +1229,14 @@
       note.textContent = 'Subsonic from the muzzle.';
     } else {
       note.hidden = true;
+    }
+    const over = travel && travel.canZero && points.some(function (p) { return p.elev > travel.up + 1e-9; });
+    if (over) {
+      const extra = 'Outlined elevation: more than the scope can dial (' +
+        Units.angleFromRad(travel.up, ang()).toFixed(Units.ANGLE[ang()].decimals) + ' ' + Units.ANGLE[ang()].label +
+        ' up). Dial the max and hold the rest.';
+      note.textContent = note.hidden ? extra : note.textContent + ' ' + extra;
+      note.hidden = false;
     }
   }
 
@@ -1377,7 +1462,7 @@
     const mode = t === 'auto' ? (darkQuery && darkQuery.matches ? 'dark' : 'light') : t;
     const html = document.documentElement;
     html.setAttribute('data-mode', mode);
-    html.setAttribute('data-palette', state.palette || 'tan');
+    html.setAttribute('data-palette', state.palette || 'standard');
     // Match the phone's status bar to the page background.
     const bg = getComputedStyle(html).getPropertyValue('--bg').trim();
     document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {

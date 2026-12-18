@@ -350,4 +350,42 @@ test('hit probability falls with range and stays within 0..1', function () {
   near(Ballistics.erf(1), 0.8427, 1e-4, 'erf');
 });
 
+test('hit probability: MV spread keeps the rifle zero fixed', function () {
+  const r = 1000 * T_YD;
+  const plain = Object.assign({}, T_BASE, { spin: null, aeroJump: false, humidity: 0 });
+  const hp = Ballistics.hitProbability(plain, { ranges: [r], widthM: 1, heightM: 1, mvSd: 10 * T_FPS });
+  const y = function (o) { return Ballistics.solve(Object.assign({}, plain, o, { ranges: [r], skipLongRun: true })).points[0].y; };
+  const expected = Math.abs(y({ mv: plain.mv + 10 * T_FPS, zero: { mv: plain.mv } }) - y({}));
+  near(hp[0].sy / expected, 1, 0.02, 'sy matches a fixed-zero MV change');
+});
+
+// Reference values from an independent solver (py-ballisticcalc 3.1.1, same
+// G1/G7 tables), 0 % humidity, no spin, standard atmosphere unless noted.
+// Elevation must agree within 0.02 mil.
+test('matches the py-ballisticcalc reference solver', function () {
+  const cases = [
+    // [name, model, bc, gr, fps, sight in, zero yd, range yd, ref drop in, ref vel fps, extra]
+    ['6.5 CM 140 ELD-M', 'G7', 0.326, 140, 2710, 1.5, 100, 1000, -319.47, 1485],
+    ['5.56 M193', 'G1', 0.243, 55, 3240, 2.6, 50, 800, -233.43, 1003],
+    ['.308 175 SMK', 'G1', 0.505, 175, 2600, 1.5, 100, 1000, -412.02, 1204],
+    ['.338 LM 300', 'G7', 0.383, 300, 2650, 1.75, 100, 1500, -916.51, 1170],
+    ['9mm 124', 'G1', 0.150, 124, 1150, 1.0, 25, 150, -25.47, 917],
+    ['300 BLK 220 sub', 'G1', 0.629, 220, 1000, 2.6, 50, 300, -127.27, 916],
+    ['6.5 CM hot/high (95 °F, 24.50 inHg, 50 %)', 'G7', 0.326, 140, 2710, 1.5, 100, 1000, null, 1737,
+      { tempC: 35, pressurePa: 24.50 * 3386.389, humidity: 0.5, refElevMil: 7.852 }]
+  ];
+  cases.forEach(function (c) {
+    const extra = c[10] || {};
+    const input = { dragModel: c[1], bc: c[2], massKg: c[3] * 0.06479891e-3, mv: c[4] * T_FPS,
+      sightHeight: c[5] * T_IN, zeroRange: c[6] * T_YD, tempC: extra.tempC !== undefined ? extra.tempC : 15,
+      pressurePa: extra.pressurePa || 101325, humidity: extra.humidity || 0, shotAngle: 0, windSpeed: 0,
+      windClock: 3, spin: null, ranges: [c[7] * T_YD], skipLongRun: true };
+    const p = Ballistics.solve(input).points[0];
+    const range = c[7] * 36;
+    const refElev = extra.refElevMil !== undefined ? extra.refElevMil : Math.atan2(-c[8], range) * 1000;
+    near(p.elev * 1000, refElev, 0.02, c[0] + ' elevation (mil)');
+    near(p.v / T_FPS, c[9], 3, c[0] + ' velocity (fps)');
+  });
+});
+
 console.log('\n' + passed + ' tests passed');

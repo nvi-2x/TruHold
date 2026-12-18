@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>TruHold</title>
   <meta name="description" content="TruHold: offline ballistic calculator with hold card, reticle holds, DOPE table and graphs.">
-  <meta name="theme-color" content="#1b1712" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#efe8db" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101214" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eceef1" media="(prefers-color-scheme: light)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -22,7 +22,7 @@
       var theme = saved.theme || 'auto';
       var dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
       document.documentElement.setAttribute('data-mode', theme === 'auto' ? (dark ? 'dark' : 'light') : theme);
-      document.documentElement.setAttribute('data-palette', saved.palette || 'tan');
+      document.documentElement.setAttribute('data-palette', saved.palette || 'standard');
     } catch (e) { /* storage unavailable: CSS defaults apply */ }
   </script>
 </head>
@@ -111,6 +111,7 @@
       </div>
 
       <p class="lead-line" id="lead-line" hidden></p>
+      <p class="lead-line travel-line" id="travel-line" hidden></p>
       <p class="brackets" id="wind-brackets"></p>
 
       <div class="hold-body">
@@ -212,6 +213,19 @@
               <option value="mil">MIL</option>
               <option value="moa">MOA</option>
             </select></label>
+          <label class="field"><span class="field-label">Rail / mount angle</span>
+            <select data-bind="rifle.mount.rail" data-kind="text">
+              <option value="0">Flat (0 MOA)</option>
+              <option value="20">20 MOA</option>
+              <option value="30">30 MOA</option>
+              <option value="40">40 MOA</option>
+              <option value="custom">Other…</option>
+            </select></label>
+          <label class="field" id="rail-custom-field" hidden><span class="field-label">Rail angle <span class="angle-label"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.mount.customRad" data-kind="angle" min="0" step="0.5"></label>
+          <label class="field"><span class="field-label">Scope elevation travel, total <span class="angle-label"></span></span>
+            <input type="number" inputmode="decimal" data-bind="rifle.mount.travelRad" data-kind="angle" min="0" step="1"></label>
+          <p class="note wide" id="travel-note"></p>
         </div>
 
         <h3 class="subhead">Zero conditions</h3>

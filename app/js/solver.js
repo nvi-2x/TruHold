@@ -612,7 +612,9 @@
       return solve(Object.assign({}, input, patch, { ranges: ranges.concat(extra), skipLongRun: true })).points;
     };
     const base = run({});
-    const dMv = run({ mv: input.mv + 1, zero: input.zero ? Object.assign({}, input.zero, { mv: (input.zero.mv || input.mv) + 1 }) : undefined });
+    // Shot-to-shot MV spread: the rifle's zero stays where it is, so the
+    // zeroing MV is held at its nominal value while this shot's MV changes.
+    const dMv = run({ mv: input.mv + 1, zero: Object.assign({}, input.zero || {}, { mv: (input.zero && input.zero.mv) || input.mv }) });
     const dBc = run({ bc: input.bc * 1.01 });
     const calm = run({ windSpeed: 0, windZones: null });
     const cross = run({ windSpeed: 1, windClock: 3, windZones: null });
